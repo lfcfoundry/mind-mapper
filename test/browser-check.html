@@ -42,7 +42,88 @@ try{for(const width of [360,1280]){
  canvas.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));check($('outline').children[1].getAttribute('aria-selected')==='true',`${width}: keyboard`);
  check(width>700?d.querySelector('.workspace').getBoundingClientRect().width>stage.width:stage.width<=360,`${width}: responsive sizing`);
  report[width]={stageWidth:stage.width,stageHeight:stage.height};if(width===360)report.canvas=canvas.toDataURL();frame.remove();
-}report.passed=true;}catch(e){report.passed=false;report.errors.push(e.stack||String(e));}
+}
+// Focused regressions for autosave/reload, storage restrictions, and asynchronous file open.
+localStorage.clear();
+const lifeFrame=document.createElement('iframe');lifeFrame.style.cssText='width:800px;height:700px;border:0';document.body.append(lifeFrame);
+await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('lifecycle frame load timed out')),8000);lifeFrame.onload=()=>{clearTimeout(timeout);resolve();};lifeFrame.src='/mind-mapper.html';});
+let ld=lifeFrame.contentDocument,lw=lifeFrame.contentWindow,lifeId=()=>new Promise(r=>setTimeout(r,25));
+const storageKey='mind-mapper:autosave:v1',originalSetItem=lw.Storage.prototype.setItem;
+lw.Storage.prototype.setItem=function(key,value){if(key===storageKey)throw new Error('synthetic quota failure');return originalSetItem.call(this,key,value);};
+ld.querySelector('#edit').click();ld.querySelector('#label-input').value='Autosave write failure';ld.querySelector('#editor').requestSubmit();
+check(ld.querySelector('#save-note').textContent.includes('autosave pending'), 'autosave write is not reported successful while pending');
+await new Promise(r=>setTimeout(r,500));
+check(ld.querySelector('#save-note').textContent.includes('autosave failed')&&!localStorage.getItem(storageKey), 'autosave write failure is reported and stores no success');
+lw.Storage.prototype.setItem=originalSetItem;
+ld.querySelector('#edit').click();ld.querySelector('#label-input').value='Immediate reload recovery';ld.querySelector('#editor').requestSubmit();
+const pending=ld.querySelector('#save-note').textContent;
+check(pending.includes('autosave pending'), 'autosave reports pending before write');
+const reloaded=new Promise(resolve=>lifeFrame.addEventListener('load',resolve,{once:true}));
+lw.location.reload();await reloaded;await lifeId();
+ld=lifeFrame.contentDocument;lw=lifeFrame.contentWindow;
+check(Array.from(ld.querySelectorAll('#outline button')).some(e=>e.textContent==='Immediate reload recovery'), 'pagehide flush recovers an immediate reload');
+const storageError=ld.querySelector('#app-status'),unhandled=[];
+lw.addEventListener('unhandledrejection',e=>unhandled.push(String(e.reason?.message||e.reason)));
+const originalFileText=lw.File.prototype.text;
+Object.defineProperty(lw.File.prototype,'text',{configurable:true,value:()=>Promise.reject(new Error('synthetic file read failure'))});
+const rejectedTransfer=new lw.DataTransfer();rejectedTransfer.items.add(new lw.File(['bad'],'unreadable.mindmap.json'));
+const fileInput=ld.querySelector('#file');fileInput.files=rejectedTransfer.files;fileInput.dispatchEvent(new lw.Event('change',{bubbles:true}));
+const readDeadline=Date.now()+5000;while(!storageError.textContent.includes('Could not read that file')&&Date.now()<readDeadline)await lifeId();
+Object.defineProperty(lw.File.prototype,'text',{configurable:true,value:originalFileText});
+check(storageError.textContent.includes('Could not read that file')&&Array.from(ld.querySelectorAll('#outline button')).some(e=>e.textContent==='Immediate reload recovery')&&unhandled.length===0, 'rejected file read is reported and preserves the current map');
+function mapText(title,count){
+ const nodes=[{id:'n0',parentId:null,order:0,label:title}];
+ for(let i=1;i<count;i++)nodes.push({id:'n'+i,parentId:'n0',order:i-1,label:'Topic '+i});
+ return JSON.stringify({format:'lfcfoundry.mindmap',schemaVersion:1,document:{id:'test-'+title,title,rootId:'n0',nodes,relationships:[]}});
+}
+function chooseFile(doc,win,name,text){
+ const transfer=new win.DataTransfer();transfer.items.add(new win.File([text],name,{type:'application/json'}));
+ const input=doc.querySelector('#file');input.files=transfer.files;input.dispatchEvent(new win.Event('change',{bubbles:true}));
+}
+function waitUntil(predicate,timeout=15000){
+ const end=Date.now()+timeout;
+ return new Promise((resolve,reject)=>{const poll=()=>{if(predicate())resolve();else if(Date.now()>end)reject(Error('Timed out waiting for browser regression state'));else setTimeout(poll,25);};poll();});
+}
+const oldConfirm=lw.confirm;lw.confirm=()=>false;
+let editedDuringOpen=false;
+const statusNode=ld.querySelector('#app-status');
+const editObserver=new lw.MutationObserver(()=>{
+ if(statusNode.textContent!=='Opening...')return;
+ editObserver.disconnect();ld.querySelector('#add').click();ld.querySelector('#label-input').value='Keep edit during open';ld.querySelector('#editor').requestSubmit();editedDuringOpen=true;
+});
+editObserver.observe(statusNode,{childList:true,characterData:true,subtree:true});
+chooseFile(ld,lw,'large-race.mindmap.json',mapText('Large race map',5000));
+await waitUntil(()=>statusNode.textContent.startsWith('Open cancelled'));
+check(editedDuringOpen&&Array.from(ld.querySelectorAll('#outline button')).some(e=>e.textContent==='Keep edit during open'), 'edit during large-file preparation is preserved when open is cancelled');
+lw.confirm=()=>true;
+let startedSecond=false;
+const staleObserver=new lw.MutationObserver(()=>{
+ if(statusNode.textContent!=='Opening...')return;
+ staleObserver.disconnect();
+ setTimeout(()=>{chooseFile(ld,lw,'latest-selection.mindmap.json',mapText('Latest selection wins',2));startedSecond=true;},0);
+});
+staleObserver.observe(statusNode,{childList:true,characterData:true,subtree:true});
+chooseFile(ld,lw,'stale-large.mindmap.json',mapText('Stale large map',5000));
+await waitUntil(()=>startedSecond&&statusNode.textContent.startsWith('Opened latest-selection.mindmap.json.'));
+await new Promise(r=>setTimeout(r,500));
+check(ld.querySelector('#outline button')?.textContent==='Latest selection wins'&&ld.querySelector('#page-label').textContent.endsWith('/ 2'), 'latest concurrent open wins over stale large open');
+lifeFrame.remove();
+const sourceHtml=await (await fetch('/mind-mapper.html')).text();
+const startTag='<scr'+'ipt>',endTag='</scr'+'ipt>';
+const denyScript=startTag+'try{Object.defineProperty(window,"localStorage",{configurable:true,get(){throw new DOMException("blocked","SecurityError")}});window.__storageDeniedInstalled=true}catch{window.__storageDeniedInstalled=false}'+endTag+startTag;
+const deniedHtml=sourceHtml.replace(startTag,denyScript);
+check(deniedHtml!==sourceHtml,'storage-denial fixture injection point exists');
+const deniedUrl=URL.createObjectURL(new Blob([deniedHtml],{type:'text/html'}));
+const deniedFrame=document.createElement('iframe');deniedFrame.style.cssText='width:800px;height:700px;border:0';document.body.append(deniedFrame);
+await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('restricted-storage frame load timed out')),8000);deniedFrame.onload=()=>{clearTimeout(timeout);resolve();};deniedFrame.src=deniedUrl;});
+const sd=deniedFrame.contentDocument,sw=deniedFrame.contentWindow;
+check(sw.__storageDeniedInstalled===true&&!!sd.querySelector('#outline button'),'restricted localStorage does not prevent startup');
+check(sd.querySelector('#save-note').textContent.includes('autosave unavailable'),'restricted localStorage is reported');
+sd.querySelector('#add').click();sd.querySelector('#label-input').value='Editing without storage';sd.querySelector('#editor').requestSubmit();
+await new Promise(r=>setTimeout(r,500));
+check(sd.querySelectorAll('#outline button').length===2&&sd.querySelector('#save-note').textContent.includes('autosave unavailable'),'editing remains available without localStorage');
+deniedFrame.remove();URL.revokeObjectURL(deniedUrl);
+report.passed=true;}catch(e){report.passed=false;report.errors.push(e.stack||String(e));}
 document.getElementById('result').textContent=JSON.stringify({...report,canvas:undefined},null,2);
 try{const saved=await fetch('/report',{method:'POST',body:JSON.stringify(report)});if(!saved.ok)throw Error('Report endpoint returned '+saved.status);}catch(e){document.getElementById('result').textContent+='\nReport was not saved: '+e.message;}
 })();</script>

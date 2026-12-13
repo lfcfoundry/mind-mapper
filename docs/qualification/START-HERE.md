@@ -53,9 +53,9 @@ For an optional independent artifact identity check, compare the output of an al
 
 ## Manual scenario sequence
 
-Use the detailed results table in `RESULTS-TEMPLATE.md`; every case has expected behavior and fields for actual results/evidence. Start a fresh session for each run. **Changes are session-only and disappear on reload**; recreate the fixture after reopening.
+Use the detailed results table in `RESULTS-TEMPLATE.md`; every case has expected behavior and fields for actual results/evidence. Start a fresh browser context for each run. Accepted edits are autosaved in browser storage after a short idle delay, but undo/redo history is session-only and browser storage is not a portable backup. **File → Save file** downloads a JSON copy.
 
-1. Observe the initial root, framing, toolbar, outline, focus, and session-only message. Rename the root to `Qualification map`.
+1. Observe the initial root, framing, toolbar, outline, focus, and autosave availability status. Rename the root to `Qualification map`.
 2. Add root children `Ideas`, `Research`, and `Next steps`. Select `Ideas` and add `Long label: explain how the map should remain readable when several words wrap onto additional lines`, `第一案 — café`, and a label with two lines entered using ordinary Enter. This fixture exercises width, wrapping, non-ASCII content, depth, and siblings. Select through Canvas and outline and compare both representations.
 3. Edit a label using double-click on desktop or **Edit label** on touch. Try Save, Ctrl/Command+Enter where available, Escape, and Cancel. Test a blank label: the error should remain next to the open editor, and a valid correction should clear it.
 4. Exercise Add child, canceled deletion, and confirmed subtree deletion on `Ideas`; inspect descendants. Undo/redo the deletion, label edits, and child creation. Verify root deletion stays prohibited. Do not reload to test undo: history is also session-only.
@@ -65,6 +65,7 @@ Use the detailed results table in `RESULTS-TEMPLATE.md`; every case has expected
 8. Use Tab and the supported hierarchy keys: arrows and Home, Enter/F2 to edit, Escape to cancel, Insert to add, Delete to request confirmation, Ctrl/Command+Z and Shift+Z/Y outside text inputs. Verify native textarea editing shortcuts still work. Inspect focus outlines and the solid-selection/dashed-editing distinction without relying on color alone.
 9. For pagination, repeatedly select the root, click Add child, and Save until the map has at least 81 nodes (the footer count helps). Check Previous/Next, keyboard navigation across a page boundary, and whether selection reveals the corresponding item. Record NOT RUN if this longer case is not completed. Screen-reader checks need a dedicated observed run and tool/version, not an inference from ARIA attributes or keyboard success.
 10. Resize the desktop window and test an actual narrow Android viewport. Inspect toolbar wrapping, readable labels and targets, page scrolling outside the map, editor Save/Cancel visibility with the virtual keyboard, portrait/landscape, and enlarged browser text. Then perform the independent offline run below.
+11. After an edit, verify that the status first reports pending autosave and then confirms success. Reload after the save completes and check recovery. Also test Save file/Open, malformed and oversized files, and storage denial/quota failure where practical; the current map should remain intact on failed open/read, and autosave failure must be visible.
 
 ## Offline qualification is a separate run
 
