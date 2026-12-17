@@ -148,7 +148,7 @@ test('keyboard hierarchy navigation follows explicit order and parent/child rela
 test('Canvas renderer uses supplied geometry and DPR without changing layout or document', async () => {
   const { renderMap } = await import('../src/js/browser/renderer.js');
   const model = editor(), before = JSON.stringify(model.layout), prototype = Object.getPrototypeOf(model.layout.nodesById), document = model.document, calls = [];
-  const context = Object.fromEntries(['setTransform','clearRect','translate','scale','beginPath','moveTo','lineTo','stroke','fillRect','strokeRect','fillText','setLineDash'].map(name => [name, (...args) => calls.push([name,...args])]));
+  const context = Object.fromEntries(['setTransform','clearRect','translate','scale','beginPath','moveTo','lineTo','bezierCurveTo','stroke','fillRect','strokeRect','fillText','setLineDash'].map(name => [name, (...args) => calls.push([name,...args])]));
   renderMap(context, model, { scale: 1, x: 150, y: 150 }, canvasSize(300, 300, 2));
   assert.deepEqual(calls[0], ['setTransform',2,0,0,2,0,0]);
   assert.ok(calls.some(([name]) => name === 'fillText'));
@@ -185,7 +185,7 @@ test('all layout views distinguish root, selection and editing through geometry/
   const model = editor(); model.addChild();
   const capture = () => {
     const strokes = [], context = { dash: [] };
-    for (const method of ['setTransform','clearRect','translate','scale','beginPath','moveTo','lineTo','stroke','fillRect','fillText']) context[method] = () => {};
+    for (const method of ['setTransform','clearRect','translate','scale','beginPath','moveTo','lineTo','bezierCurveTo','stroke','fillRect','fillText']) context[method] = () => {};
     context.setLineDash = (dash) => { context.dash = [...dash]; };
     context.strokeRect = (...rect) => strokes.push({ rect, width: context.lineWidth, dash: [...context.dash] });
     renderMap(context, model, { x: 500, y: 500, scale: 1 }, canvasSize(2000, 2000));
@@ -201,4 +201,19 @@ test('all layout views distinguish root, selection and editing through geometry/
     assert.ok(editing.some((stroke) => stroke.dash.length > 0), mode);
     model.cancelEdit();
   }
+});
+
+test('dark theme meets the same text and meaningful-boundary contrast targets', async () => {
+  const { DARK_TOKENS: tokens, VISUAL_TOKENS: light } = await import('../src/js/browser/visual-tokens.js');
+  assert.deepEqual(Object.keys(tokens), Object.keys(light), 'dark theme defines every semantic role');
+  const luminance = (hex) => {
+    const channels = hex.slice(1).match(/../g).map((n) => parseInt(n, 16) / 255)
+      .map((n) => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
+    return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+  };
+  const contrast = (a, b) => { const x = luminance(tokens[a]), y = luminance(tokens[b]); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const surfaces = ['surface', 'canvas', 'rootSurface', 'accentSurface'];
+  for (const foreground of ['ink', 'muted', 'error']) for (const background of surfaces) assert.ok(contrast(foreground, background) >= 4.5, `${foreground}/${background}`);
+  assert.ok(contrast('onAccent', 'accent') >= 4.5, 'primary action label');
+  for (const foreground of ['border', 'connector', 'accent']) for (const background of surfaces) assert.ok(contrast(foreground, background) >= 3, `${foreground}/${background}`);
 });

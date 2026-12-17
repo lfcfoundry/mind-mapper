@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "./bundle.mjs";
-import { VISUAL_TOKENS } from "../src/js/browser/visual-tokens.js";
+import { VISUAL_TOKENS, DARK_TOKENS } from "../src/js/browser/visual-tokens.js";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const templatePath = resolve(projectRoot, "src/html/index.template.html");
@@ -24,8 +24,9 @@ function replaceExactlyOnce(source, marker, value) {
   return source.slice(0, first) + value + source.slice(first + marker.length);
 }
 
-const tokenCss = ':root {\n' + Object.entries(VISUAL_TOKENS).map(([role, value]) =>
-  `  --${role.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())}: ${value};`).join('\n') + '\n}';
+const cssVars = (tokens) => Object.entries(tokens).map(([role, value]) =>
+  `  --${role.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())}: ${value};`).join('\n');
+const tokenCss = ':root {\n' + cssVars(VISUAL_TOKENS) + '\n}\n:root[data-theme=dark] {\n' + cssVars(DARK_TOKENS) + '\n}';
 const themedCss = replaceExactlyOnce(css, '/*__VISUAL_TOKENS__*/', tokenCss);
 const html = replaceExactlyOnce(
   replaceExactlyOnce(template, "/*__APP_CSS__*/", themedCss.replace(/<\/style/gi, "<\\/style")),

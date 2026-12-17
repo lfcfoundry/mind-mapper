@@ -18,6 +18,8 @@ const states = [
   ['desktop-map', 1280, 800, async () => {}],
   ['phone-map', 390, 800, async () => {}],
   ['desktop-file-menu', 1280, 800, async (p) => { await p.click('#file-menu summary'); }],
+  ['desktop-dark', 1280, 800, async (p) => { await p.click('#theme'); }],
+  ['phone-dark', 390, 800, async (p) => { await p.click('#theme'); }],
   ['desktop-editing', 1280, 800, async (p) => { await p.keyboard.press('Enter'); }],
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

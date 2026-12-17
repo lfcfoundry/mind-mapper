@@ -4,6 +4,7 @@ import { FONT } from './browser/measurement.js';
 import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
 import { createDiagnostics } from './browser/diagnostics.js';
 import { renderMap } from './browser/renderer.js';
+import { VISUAL_TOKENS, DARK_TOKENS } from './browser/visual-tokens.js';
 import { worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
 const $ = (id) => document.getElementById(id);
@@ -118,8 +119,19 @@ function positionEditor() {
   const height = $('editor').getBoundingClientRect().height;
   $('editor').style.top = `${Math.max(8, Math.min(size.height - height - 8, point.y))}px`;
 }
+// Light/dark theme: a saved choice wins; otherwise follow the system. The Canvas reads the same semantic roles as the CSS.
+let theme = 'light';
+try { const saved = localStorage.getItem('mind-mapper-theme'); theme = saved === 'dark' || saved === 'light' ? saved : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch { /* storage or matchMedia unavailable: stay light */ }
+function applyTheme(next, save) {
+  theme = next; document.documentElement.dataset.theme = next;
+  $('theme').setAttribute('aria-pressed', String(next === 'dark')); $('theme').textContent = next === 'dark' ? 'Light mode' : 'Dark mode';
+  document.querySelector('meta[name=theme-color]').content = next === 'dark' ? DARK_TOKENS.canvas : VISUAL_TOKENS.canvas;
+  if (save) { try { localStorage.setItem('mind-mapper-theme', next); } catch { /* choice applies for this visit only */ } }
+}
+applyTheme(theme, false);
+$('theme').onclick = () => { applyTheme(theme === 'dark' ? 'light' : 'dark', true); announce(theme === 'dark' ? 'Dark mode on.' : 'Light mode on.'); invalidate(); };
 function draw() {
-  frame = null; diag.time('draw', () => renderMap(context, editor, view, size)); positionEditor(); diag.markFirstDraw();
+  frame = null; diag.time('draw', () => renderMap(context, editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS)); positionEditor(); diag.markFirstDraw();
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
   $('view-hint').hidden = view.scale >= 1;
 }
@@ -273,7 +285,7 @@ canvas.onlostpointercapture = (event) => release(event, true);
 canvas.ondblclick = (event) => { if (editor.editing) return; editor.select(hitTest(editor.layout, local(event), view)); update(); beginEdit(); };
 canvas.addEventListener('wheel', (event) => { event.preventDefault(); if (editor.editing) return; view = zoomView(view, local(event), Math.exp(-Math.max(-200, Math.min(200, event.deltaY)) * .005)); invalidate(); }, { passive: false });
 function resize() {
-  const rect = stage.getBoundingClientRect(); const next = canvasSize(rect.width, rect.height, window.devicePixelRatio);
+  const rect = canvas.getBoundingClientRect(); const next = canvasSize(rect.width, rect.height, window.devicePixelRatio);
   if (size && next.pixelWidth === size.pixelWidth && next.pixelHeight === size.pixelHeight && next.dpr === size.dpr && next.width === size.width && next.height === size.height) return;
   const old = size; size = next; canvas.width = size.pixelWidth; canvas.height = size.pixelHeight;
   view = old ? pan(view, (size.width - old.width) / 2, (size.height - old.height) / 2) : fitView(editor.layout.bounds, size.width, size.height);
