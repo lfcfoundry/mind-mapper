@@ -101,3 +101,25 @@ header .header-tools { display: flex; align-items: center; gap: 12px; }
 textarea { background: var(--surface); color: var(--ink); }
 #editor button[type=submit]:hover:enabled { background: var(--accent); }
 footer a, footer summary { color: var(--muted); }
+
+/* Round two drafts */
+#welcome { position: absolute; inset: 0 0 60px 0; display: flex; align-items: flex-end; justify-content: center; pointer-events: none; z-index: 1; padding: 12px; }
+#welcome[hidden] { display: none; }
+.welcome-card { pointer-events: auto; margin-bottom: 8px; max-width: 420px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.welcome-card h2 { margin: 0 0 6px; font-size: 18px; } .welcome-card p { margin: 0 0 10px; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+#welcome-add { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; border-radius: 6px; }
+.welcome-hint { font-size: 12px; color: var(--muted); margin: 0 !important; }
+kbd { font: inherit; font-size: 12px; padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--root-surface); }
+.shortcuts { margin: 4px 0; } .shortcuts summary { cursor: pointer; } .shortcuts dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 6px 0; font-size: 13px; } .shortcuts dt { font-weight: 650; } .shortcuts dd { margin: 0; }
+.more-menu { position: relative; } .more-menu summary { list-style: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 6px; cursor: pointer; } .more-menu summary::-webkit-details-marker { display: none; } .more-menu summary::after { content: '\25BE'; margin-left: 6px; }
+.more-list { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-width: 190px; }
+.more-list button, .more-list select { text-align: left; border-color: transparent; background: transparent; } .more-list label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); padding: 2px 6px; }
+.more-list label select { background: var(--root-surface); color: var(--ink); } .more-list .sep { display: none; }
+.draft-phone header { padding: 4px 10px; } .draft-phone .brand { flex-direction: row; } .draft-phone .session-note { max-width: none; font-size: 11px; }
+.draft-phone #theme { min-height: 36px; }
+#outline button[data-branch] { border-inline-start: 5px solid var(--branch); }
+#outline button[data-branch][aria-selected=true] { border-inline-start-width: 5px; }
+.branch-no { font-weight: 700; }
+.draft-phone .eyebrow { display: none; }
+@media (max-width: 700px) { #welcome { align-items: flex-end; padding-bottom: 8px; } .welcome-card { margin-top: 0; } }
