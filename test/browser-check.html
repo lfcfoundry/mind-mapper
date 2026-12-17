@@ -12,11 +12,13 @@ try{for(const width of [360,1280]){
  check($('outline').children.length===1,`${width}: initial outline`);
  const rootColor=w.getComputedStyle(d.documentElement).getPropertyValue('--root-surface').trim();
  const rgb=rootColor.slice(1).match(/../g).map(hex=>parseInt(hex,16));
- const area=canvas.getContext('2d').getImageData(Math.max(0,Math.floor(canvas.width/2-100)),Math.max(0,Math.floor(canvas.height/2-50)),Math.min(200,canvas.width),Math.min(100,canvas.height)).data;
- let rootPainted=false;for(let i=0;i<area.length;i+=4)if(area[i]===rgb[0]&&area[i+1]===rgb[1]&&area[i+2]===rgb[2]&&area[i+3]===255){rootPainted=true;break;}
+ // The empty-map welcome card moves the center topic up, so find the root by its painted surface color instead of assuming the middle.
+ const area=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+ let rootPainted=false,sx=0,sy=0,count=0;for(let i=0;i<area.length;i+=4)if(area[i]===rgb[0]&&area[i+1]===rgb[1]&&area[i+2]===rgb[2]&&area[i+3]===255){rootPainted=true;const p=i/4;sx+=p%canvas.width;sy+=Math.floor(p/canvas.width);count++;}
+ const rootX=stage.left+(sx/Math.max(count,1))/w.devicePixelRatio,rootY=stage.top+(sy/Math.max(count,1))/w.devicePixelRatio;
  check(rootPainted,`${width}: root surface actually painted`);
  check($('outline').children[0].getAttribute('aria-label').startsWith('Root topic:'),`${width}: accessible root`);
- canvas.dispatchEvent(new w.MouseEvent('dblclick',{clientX:stage.left+stage.width/2,clientY:stage.top+stage.height/2,bubbles:true}));
+ canvas.dispatchEvent(new w.MouseEvent('dblclick',{clientX:rootX,clientY:rootY,bubbles:true}));
  check(!$('editor').hidden,`${width}: Canvas direct editing`);
  const selection=$('outline').querySelector('[aria-selected=true]').textContent;
  canvas.dispatchEvent(new w.MouseEvent('dblclick',{clientX:stage.left+2,clientY:stage.top+2,bubbles:true}));
@@ -33,7 +35,7 @@ try{for(const width of [360,1280]){
  check($('outline').children.length===2,`${width}: add child`);
  $('edit').click();$('label-input').value='Canceled';$('cancel').click();
  check(!$('outline').textContent.includes('Canceled'),`${width}: cancel`);
- $('undo').click();await wait();check($('outline').children[1].textContent==='New idea',`${width}: undo`);
+ $('undo').click();await wait();check($('outline').children[1].textContent.endsWith('New idea'),`${width}: undo`);
  $('redo').click();await wait();check($('outline').children[1].textContent.includes('Child topic'),`${width}: redo`);
  for(const value of ['left-to-right','right-to-left','top-to-bottom','bottom-to-top','radial']){
  $('layout').value=value;$('layout').dispatchEvent(new w.Event('change'));await wait();check($('outline').children.length===2&&!$('undo').disabled,`${width}: ${value}`);}
@@ -94,7 +96,7 @@ const editObserver=new lw.MutationObserver(()=>{
 editObserver.observe(statusNode,{childList:true,characterData:true,subtree:true});
 chooseFile(ld,lw,'large-race.mindmap.json',mapText('Large race map',5000));
 await waitUntil(()=>statusNode.textContent.startsWith('Open cancelled'));
-check(editedDuringOpen&&Array.from(ld.querySelectorAll('#outline button')).some(e=>e.textContent==='Keep edit during open'), 'edit during large-file preparation is preserved when open is cancelled');
+check(editedDuringOpen&&Array.from(ld.querySelectorAll('#outline button')).some(e=>e.textContent.endsWith('Keep edit during open')), 'edit during large-file preparation is preserved when open is cancelled');
 lw.confirm=()=>true;
 let startedSecond=false;
 const staleObserver=new lw.MutationObserver(()=>{

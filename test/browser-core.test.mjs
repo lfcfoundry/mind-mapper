@@ -217,3 +217,20 @@ test('dark theme meets the same text and meaningful-boundary contrast targets', 
   assert.ok(contrast('onAccent', 'accent') >= 4.5, 'primary action label');
   for (const foreground of ['border', 'connector', 'accent']) for (const background of surfaces) assert.ok(contrast(foreground, background) >= 3, `${foreground}/${background}`);
 });
+
+test('branch colors meet 3:1 boundary contrast in both themes and number text stays readable', async () => {
+  const { VISUAL_TOKENS: light, DARK_TOKENS: dark, BRANCH_COLORS } = await import('../src/js/browser/visual-tokens.js');
+  const luminance = (hex) => {
+    const channels = hex.slice(1).match(/../g).map((n) => parseInt(n, 16) / 255)
+      .map((n) => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
+    return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+  };
+  const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  for (const [name, tokens] of [['light', light], ['dark', dark]]) {
+    assert.equal(BRANCH_COLORS[name].length, 6);
+    for (const color of BRANCH_COLORS[name]) {
+      for (const surface of ['canvas', 'surface', 'accentSurface']) assert.ok(contrast(color, tokens[surface]) >= 3, `${name} ${color}/${surface}`);
+      assert.ok(contrast(color, tokens.onAccent) >= 4.5, `${name} ${color} number text`);
+    }
+  }
+});

@@ -4,7 +4,7 @@ import { FONT } from './browser/measurement.js';
 import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
 import { createDiagnostics } from './browser/diagnostics.js';
 import { renderMap } from './browser/renderer.js';
-import { VISUAL_TOKENS, DARK_TOKENS } from './browser/visual-tokens.js';
+import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
 import { worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
 const $ = (id) => document.getElementById(id);
@@ -131,7 +131,7 @@ function applyTheme(next, save) {
 applyTheme(theme, false);
 $('theme').onclick = () => { applyTheme(theme === 'dark' ? 'light' : 'dark', true); announce(theme === 'dark' ? 'Dark mode on.' : 'Light mode on.'); invalidate(); };
 function draw() {
-  frame = null; diag.time('draw', () => renderMap(context, editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS)); positionEditor(); diag.markFirstDraw();
+  frame = null; diag.time('draw', () => renderMap(context, editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); positionEditor(); diag.markFirstDraw();
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
   $('view-hint').hidden = view.scale >= 1;
 }
@@ -177,7 +177,7 @@ function update(focusOutline = false) {
   $('add').disabled = !editor.selectedId; $('edit').disabled = !editor.selectedId;
   $('read-selected').disabled = !editor.selectedId;
   $('delete').disabled = !editor.selectedId || editor.selectedId === editor.rootId;
-  refreshOutline(focusOutline, true); invalidate();
+  refreshOutline(focusOutline, true); refreshExtras(); invalidate();
 }
 function reveal() {
   const node = editor.layout.nodesById[editor.selectedId]; if (!node) return;
@@ -294,3 +294,62 @@ function resize() {
 new ResizeObserver(resize).observe(stage); window.addEventListener('resize', resize);
 function watchDpr() { const media = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`); media.addEventListener('change', () => { resize(); watchDpr(); }, { once: true }); }
 watchDpr(); resize(); update();
+
+// ---- Compact phone menu, numbered branch colors, welcome card, shortcut hints and entrance motion.
+var ready = false; // update() first runs before this section is set up
+const enterAt = new Map(); let knownIds = null; const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function drawOptions() {
+  const out = {};
+  out.branchColors = BRANCH_COLORS[theme];
+  if (enterAt.size) {
+    const now = performance.now(), map = new Map();
+    for (const [id, t0] of enterAt) { const p = Math.min(1, (now - t0) / 180); if (p >= 1) enterAt.delete(id); else map.set(id, 1 - (1 - p) * (1 - p)); }
+    if (map.size) { out.enter = map; requestAnimationFrame(invalidate); }
+  }
+  return out;
+}
+const moved = [];
+function placeMoreMenu() {
+  const narrow = matchMedia('(max-width: 700px)').matches;
+  let menu = $('more-menu');
+  if (narrow && !menu) {
+    menu = document.createElement('details'); menu.id = 'more-menu'; menu.className = 'more-menu';
+    menu.innerHTML = '<summary>More</summary><div class="more-list"></div>'; document.querySelector('.toolbar').append(menu);
+    for (const el of [document.querySelector('.layout-pick'), $('delete'), $('undo'), $('redo'), $('theme')]) { const ph = document.createComment('slot'); el.replaceWith(ph); moved.push([el, ph]); menu.lastChild.append(el); }
+  } else if (!narrow && menu) { for (const [el, ph] of moved.splice(0)) ph.replaceWith(el); menu.remove(); }
+}
+function refreshExtras() {
+  if (!ready) return;
+  if (!calm) {
+    const ids = Object.keys(editor.layout.nodesById);
+    if (knownIds && ids.some((id) => !knownIds.has(id)) && knownIds !== null) for (const id of ids) if (!knownIds.has(id)) enterAt.set(id, performance.now());
+    knownIds = new Set(ids);
+  }
+  {
+    const show = Object.keys(editor.layout.nodesById).length === 1 && !editor.editing;
+    $('welcome').hidden = !show;
+    if (show && size && size.width) { // keep the center topic clear of the card: center it in the space above the card
+      const node = editor.layout.nodesById[editor.rootId], free = size.height - $('welcome').firstElementChild.offsetHeight - 28;
+      view = { ...view, x: size.width / 2 - (node.x + node.width / 2) * view.scale, y: Math.max(40, free / 2) - (node.y + node.height / 2) * view.scale };
+    }
+  }
+  {
+    const byNode = new Map(); let next = 0;
+    for (const edge of editor.layout.structuralEdges) byNode.set(edge.childId, byNode.has(edge.parentId) ? byNode.get(edge.parentId) : next++);
+    for (const button of $('outline').children) {
+      const index = byNode.get(button.dataset.nodeId);
+      if (index === undefined) { button.removeAttribute('data-branch'); continue; }
+      button.dataset.branch = String(index + 1); button.style.setProperty('--branch', BRANCH_COLORS[theme][index % 6]);
+      button.setAttribute('aria-label', `Branch ${index + 1}: ${button.textContent}`);
+      if (!button.querySelector('.branch-no')) { const tag = document.createElement('span'); tag.className = 'branch-no'; tag.setAttribute('aria-hidden', 'true'); tag.textContent = `${index + 1} · `; button.prepend(tag); }
+    }
+  }
+}
+{
+  $('welcome-add').onclick = () => { editor.select(editor.rootId); update(); if (action('addChild')?.ok) beginEdit(); };
+  $('welcome-rename').onclick = () => { editor.select(editor.rootId); update(); beginEdit(); };
+}
+{
+  $('add').title = 'Add child (Insert)'; $('edit').title = 'Edit label (Enter or F2)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
+}
+ready = true; placeMoreMenu(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();

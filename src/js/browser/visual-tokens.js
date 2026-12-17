@@ -28,3 +28,10 @@ export const DARK_TOKENS = Object.freeze({
   accentSurface: '#3d2422',
   error: '#ff9a94',
 });
+
+// Branch colors: one per top-level branch, always shown together with the branch number (badge on the map, "1 ·" in the outline),
+// so color is never the only signal. Held to 3:1 against canvas and surface in both themes by a Node test.
+export const BRANCH_COLORS = Object.freeze({
+  light: Object.freeze(['#2563a8', '#1f7a4d', '#b45f06', '#7b3fa0', '#a8326b', '#0f7a86']),
+  dark: Object.freeze(['#6aa8f0', '#5fcf93', '#f0a14d', '#c394ea', '#ee7fb4', '#52c9d6']),
+});
