@@ -20,9 +20,14 @@ Use a predominantly neutral foundation. Palette values are implementation tokens
 | `ink`, `muted` | Primary readable text and secondary readable information. Muted must not mean unreadable. |
 | `border`, `connector` | Visible object/control boundaries and hierarchy lines, subordinate to labels. |
 | `accent`, `accentSurface` | Disciplined red emphasis for current selection, keyboard focus, and the active editing task. Avoid red on every toolbar control. |
+| `onAccent` | Text on an `accent` fill (for example the editor Save button). |
 | `error` | Validation/error text, always accompanied by an explicit message. Errors and selection may share the red family but must differ through text, geometry, or pattern. |
 
 Color must never be the only state signal. Avoid arbitrary branch colors, decorative gradients, and gratuitous semantic colors. Future semantic states require a documented purpose and an accompanying label or symbol. Meaning must remain understandable in monochrome and under color-vision differences.
+
+## Light and dark theme
+
+Mind Mapper offers a light and a dark theme with the same semantic roles. The dark values live beside the light ones in `src/js/browser/visual-tokens.js` (`DARK_TOKENS`) and a Node test holds them to the same contrast targets (4.5:1 for text, 3:1 for boundaries, connectors and the accent). The theme follows the system setting until the user chooses with the labeled **Dark mode / Light mode** button (state exposed with `aria-pressed`); the choice is remembered in browser storage when available. Both themes keep the neutral foundation and the red accent, so selection, focus, editing and error remain distinct by geometry and text as well as color. Canvas and HTML read the same roles for the active theme. Added 2026-12-17.
 
 ## Typography and density
 
@@ -32,7 +37,7 @@ Measure and draw text using the same font and spacing assumptions. A weight or f
 
 ## Spacing and geometry
 
-Use a compact spacing scale consistently for control groups, text padding, and section separation; sizes may adapt to viewport and input method. Prefer clean rectangles, thin meaningful rules, and modest control corners. Avoid nested rounded cards, decorative icons, gratuitous shadows, and motion unrelated to state. Preserve stable node geometry when selection/focus changes. Layout engines determine positions; visual state must not rewrite document or layout data.
+Use a compact spacing scale consistently for control groups, text padding, and section separation; sizes may adapt to viewport and input method. Prefer clean rectangles, thin meaningful rules, and modest control corners. Corners stay modest: about 8 CSS pixels on topics and 6 to 10 on controls. Primary connectors may be smooth curves (straight spokes in the radial layout); the curve is drawing only and never changes layout or relationships. Zoom and view controls may float in one small labeled bar below the map surface, never over topics. Avoid nested rounded cards, decorative icons, gratuitous shadows, and motion unrelated to state. Preserve stable node geometry when selection/focus changes. Layout engines determine positions; visual state must not rewrite document or layout data.
 
 Touch controls should generally provide about 44 CSS pixels of usable target height with adequate separation. This is a starting convention, not a license to clip content or fix every dimension across devices. Narrow screens may wrap controls and move the outline below the map. Keep label editing and Save/Cancel usable with the software keyboard and at text enlargement.
 
@@ -67,6 +72,7 @@ The HTML outline must communicate the same node hierarchy, order, root, and sele
 - Acceptable: neutral map with one selected node framed in red and an equivalent bold/bordered selected outline item. Unacceptable: selection indicated only by a subtle blue-to-red fill change.
 - Acceptable: editing shown by a dashed frame and a named textarea with Save/Cancel. Unacceptable: replacing the selection color with another arbitrary hue and no other cue.
 - Acceptable: a heavier root boundary and readable neutral fill in every layout. Unacceptable: a glowing oversized root card or a different theme for radial view.
+- Acceptable: one bottom-centered view bar with text labels, outside the map area. Unacceptable: a floating tool bar that covers topics.
 - Acceptable: concise text buttons, restrained spacing, nearby relationship labels. Unacceptable: unlabeled decorative icons, rainbow connectors, gradients, and floating shadows that compete with content.
 - Acceptable: future visual exports reuse semantic typography, node, connector, and label conventions while omitting transient editor selection unless explicitly requested. Unacceptable: exports silently invent another palette or change relationship meaning.
 

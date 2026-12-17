@@ -8,6 +8,8 @@ The browser application provides an editable Canvas mind map with inline labels,
 
 Open **dist/mind-mapper.html** after building. Tap/click a topic, use **Edit label** (or double-click), and choose **Add child** to grow the map. **Fit map** shows the complete structure; on large maps its labels are reduced. Select a topic and use **Read** to center it at 100% for full-size text, then pan or navigate the outline to keep reading. The detailed controls, architecture, and verification limits are in [Browser editor](docs/planning/BROWSER-EDITOR.md). The automated Node suite and single-file build checks pass; see that document for browser qualification coverage and remaining manual checks.
 
+The look (2026-12-17) was shaped by a study of public pages of other mind map and whiteboard apps; we took general patterns only, never artwork or exact looks: the contextual-tool and floating view-bar idea from [Whimsical](https://whimsical.com/mind-maps) and [tldraw](https://www.tldraw.com/), rounded smooth-curve branches from [MindMeister](https://www.mindmeister.com/) and [Xmind](https://xmind.com/), the near-empty header of [Excalidraw](https://excalidraw.com/), and the dark theme that whiteboards such as tldraw offer. Details: the findings file in the project notes.
+
 All visual changes must comply with the shared [visual design standard](docs/planning/VISUAL-DESIGN-STANDARD.md). Codex and Claude Code use the same mandatory reference through the repository's root instruction files. Current visual consistency has been reviewed in source and supported by automated checks; actual visual/device acceptance remains pending.
 
 ## Build and test

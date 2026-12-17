@@ -49,7 +49,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}) 
   }
   relayout();
   return {
-    get document() { return history.getDocument(); }, get layout() { return layout; }, get rootId() { return current.document.rootId; },
+    get document() { return history.getDocument(); }, get layout() { return layout; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
     get selectedId() { return selectedId; }, get editing() { return editing && { ...editing }; },
     get mode() { return mode; }, get generation() { return generation; },
     get canUndo() { return history.canUndo; }, get canRedo() { return history.canRedo; },
