@@ -18,6 +18,12 @@ Dragging past an eight-CSS-pixel threshold pans even when starting over a node; 
 
 The Canvas is focusable with visible focus. Arrow keys navigate hierarchy/preorder; Home selects root, Enter/F2 edits, Insert adds, and Delete requests confirmed deletion. Ctrl/Command+Z and Shift+Z/Y undo/redo outside text inputs. Textarea native editing shortcuts remain intact. Buttons/selects have accessible labels, and live status reports selection/errors. The HTML outline has tree levels, sibling counts/order, selected state, and roving focus. It exposes at most 80 nodes per page, with paging controls; keyboard navigation can move across pages. Canvas rendering never creates an element for every map node.
 
+## Files and recovery
+
+The File menu creates a new map, opens a JSON map from the browser file picker, and downloads the current map as JSON. Opening parses and validates the complete document before replacing the current map; files over 5 MiB are rejected. Failed reads or malformed files leave the current map in place.
+
+Accepted edits are autosaved to origin-scoped browser local storage after 400 ms of inactivity, and a pending save is flushed when the page becomes hidden or is being closed. These writes are best-effort: a browser may block storage or reject writes because of quota or policy. The status line reports pending, successful, unavailable, or failed autosave; use **File → Save file** for a portable copy. Autosave does not preserve undo/redo history, browser storage may be cleared or evicted, and pagehide flushing cannot guarantee recovery after a crash or power loss. Opening a file after changing the map asks before discarding those changes.
+
 ## Build and verification
 
 The dependency-free build-time bundler supports the named local ESM import/export syntax used by this project, rejects unsupported syntax/cycles, isolates modules in closures, and checks compiled syntax. No runtime imports, eval, external fonts, or resource requests are needed. The build test checks deterministic bytes, embedded resources, compiled JavaScript syntax, and no external runtime references.
@@ -26,11 +32,19 @@ Node tests cover coordinate conversion, pan/zoom anchors and limits, fit/DPR siz
 
 For repeatable browser checks, run `npm run build`, then `python3 scripts/browser-check-server.py`, and open `http://127.0.0.1:8766/browser-check.html`. Python uses only its standard library. The test page exercises the real DOM/Canvas in 360px and 1280px iframes and writes a local report to ignored `dist/browser-results.json` plus a Canvas capture. These are synthetic browser actions, not physical gesture or screen-reader testing.
 
-During implementation Android Chrome was detected and launch intents were accepted, but the verification page returned no result; Android full-screen capture also failed. Actual visual, physical mobile gesture, software keyboard, screen-reader, desktop-browser, and offline file-origin behavior therefore remain unverified. Node/compilation checks do not establish those capabilities.
+### Focused qualification snapshot (2026-12-13)
+
+- The 61-check iframe harness passed in ungoogled Chromium 156.0.8078.79-1 and WebKitGTK 2.52.6 at 360px and 1280px iframe widths. It covers synthetic Canvas/DOM editing, layouts, selection, outline, zoom buttons, responsive sizing, autosave failure and immediate-reload recovery, localStorage denial, rejected file reads, edit-during-open protection, and stale concurrent opens.
+- Direct local-file qualification passed in both browsers for opening the app and editing. Chromium was explicitly put in offline mode and made no external requests. WebKitGTK reported no page resource requests for the local-file run.
+- A 5,000-topic map was opened, paged, relaid out, edited, deleted/undone, and reopened in both browsers. A single Chromium observation measured 142 ms from file selection to open completion and recorded 51 ms and 68 ms long tasks. This is a one-run diagnostic, not a benchmark or repeatability claim.
+- The immediate-reload autosave, edits made during a sliced large-file open, restricted storage, read failure, export, and file round-trip paths were exercised in Chromium. File selection was injected through WebDriver/Puppeteer; the native operating-system picker and its permissions were not tested.
+- Firefox 158.0 was not tested because the available binary was Firefox 162.0 beta, outside the approved browser set. No real Safari/iOS or Android device, manual visual acceptance, screen reader, or physical touch test was performed.
+
+These are automated functional results for the named builds and local test machine. They do not establish native picker behavior, physical gestures, visual acceptance, keyboard ergonomics, screen-reader use, or real-device performance. Re-run qualification for any later source changes and record each browser and origin separately.
 
 ## Limits and next work
 
-Edits live only in memory and are lost when the page closes/reloads; the page explicitly shows this. Native JSON APIs remain core-only, with no file workflow here. Cross-links are retained in the document but not rendered/edited. Reparent dragging, folding, formatting, multiple selection, search, persistence, and further layouts remain deferred. Layout and validation currently recompute synchronously; outline preparation and hit testing scan the document. No large-map performance or device usability targets have been measured. Rendering uses one scheduled animation frame per invalidation rather than a continuous loop; outline rebuilds occur on application changes, not pan/zoom frames.
+Cross-links are retained in the document but not rendered/edited. Reparent dragging, folding, formatting, multiple selection, search, and further layouts remain deferred. Layout and validation currently recompute synchronously; outline preparation and hit testing scan the document. Large-map responsiveness and device usability need current browser/device qualification. Rendering uses one scheduled animation frame per invalidation rather than a continuous loop; outline rebuilds occur on application changes, not pan/zoom frames.
 
 ## Binding visual standard and follow-up review
 
@@ -40,7 +54,7 @@ Source review found separate blue selection/focus and amber editing colors, pale
 
 Two integration issues were corrected: application selection changes reveal the matching outline page while explicit paging remains possible, and Canvas double-clicks and outline clicks cannot change selection during an active edit. Root topics are named explicitly to assistive technology. Native `window.confirm` still uses browser/OS styling; replacing it with a custom accessible dialog is a separate bounded task if target-device review identifies a problem.
 
-Automated checks calculate contrast for text and meaningful boundary/state token pairs, exercise root/selection/editing geometry and patterns in all five layouts, verify generated CSS tokens, and cover selection paging. These are source/logic checks. They do not verify rendered legibility, physical touch, or assistive technology. All these behavior gates remain pending until observable results exist.
+Automated checks calculate contrast for text and meaningful boundary/state token pairs, exercise root/selection/editing geometry and patterns in all five layouts, verify generated CSS tokens, and cover selection paging. Browser automation adds functional evidence, but neither source checks nor headless screenshots verify human-perceived legibility, physical touch, or assistive technology. Those acceptance gates remain pending.
 
 ### Repeatable acceptance procedure
 
@@ -51,9 +65,9 @@ Automated checks calculate contrast for text and meaningful boundary/state token
 5. Copy the generated `dist/mind-mapper.html` to a location the target browser can open, open it directly as a local file, disconnect networking, and repeat the core flow. The localhost harness cannot establish offline/file-origin behavior. Record any restrictions or failures and the exact browser/version, OS/device, viewport/DPR, input method, origin, and checks actually completed.
 6. Preserve a dated report and any permitted captures in ignored generated output (or attach them through the normal review process). Report untested entries explicitly; do not mark release-ready based only on a successful build or palette test.
 
-Current verification boundary: no successful Android, desktop, physical gesture, screen-reader, or offline file-origin report is available. The prior Chrome launch/screen-capture attempt remains an unsuccessful verification attempt; this status must not be upgraded without observable results.
+Current verification boundary: no real-device/Android, native picker, manual visual, physical gesture, or screen-reader qualification is available. The automated local-file result applies only to the listed desktop test browsers and does not establish permission or persistence behavior on other origins or devices.
 
-Follow-up environment attempt: installed Android Chrome was rechecked; no desktop browser executable, browser automation connector, or localhost DevTools endpoint was available. The local verification server started and Chrome accepted a launch intent, but no browser request/report was observed before the server was stopped. This is an unsuccessful verification attempt, not a browser test pass. The previous failed screen-capture result remains historical; no new capture or physical input testing was performed.
+Historical follow-up attempt, before the 2026-12-13 snapshot above: installed Android Chrome was rechecked; no desktop browser executable, browser automation connector, or localhost DevTools endpoint was available. The local verification server started and Chrome accepted a launch intent, but no browser request/report was observed before the server was stopped. This is an unsuccessful verification attempt, not a browser test pass. The previous failed screen-capture result remains historical; no new capture or physical input testing was performed.
 
 ## Increment 5 qualification record — 2026-11-03
 

@@ -31,7 +31,12 @@ Follow the fixture and steps in START-HERE.md. Use a separate row/report if a ca
 | ID | Scenario and expected behavior | Status | Actual result, limitations, evidence / defect ID |
 |---|---|---|---|
 | I01 | Initial local/HTTP opening: application executes; initial map visible and sensibly framed; no observed runtime error. Record which error checks were possible. | NOT RUN | |
-| I02 | Controls and session-only message visible/labeled/usable; no unexpected overflow or clipped actions. | NOT RUN | |
+| I02 | Controls and autosave availability/status visible and usable; no unexpected overflow or clipped actions. | NOT RUN | |
+| I03 | New map confirms before replacing unsaved work; cancel preserves it and confirm starts a blank map. | NOT RUN | |
+| I04 | Autosave reports pending then success; reload recovers the latest accepted edits. Storage denial/quota failure is reported without disabling editing. | NOT RUN | |
+| I05 | Save file downloads valid JSON; opening that file restores the same document content. | NOT RUN | |
+| I06 | Malformed, oversized, or unreadable files leave the current document intact and show a useful error. | NOT RUN | |
+| I07 | Editing while a large file is being read/prepared does not silently overwrite user changes. | NOT RUN | |
 | L01 | Left-to-right: correct hierarchy, readable labels, attached connectors, root and selection distinguishable. | NOT RUN | |
 | L02 | Right-to-left: same hierarchy/content and visual conventions, oriented correctly. | NOT RUN | |
 | L03 | Top-to-bottom: same hierarchy/content and visual conventions, oriented correctly. | NOT RUN | |

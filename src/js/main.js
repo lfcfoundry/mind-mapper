@@ -16,7 +16,7 @@ window.addEventListener('error', (e) => diag.logError('error', e.message, e.erro
 window.addEventListener('unhandledrejection', (e) => diag.logError('promise', e.reason?.message ?? e.reason, e.reason?.stack ?? ''));
 try { new PerformanceObserver((list) => list.getEntries().forEach((x) => diag.addLongTask(x.duration))).observe({ type: 'longtask', buffered: true }); } catch { /* not supported here */ }
 const blank = () => createDocument({ id: 'session-map', rootId: 'root', rootLabel: 'My mind map' });
-let sequence = 0, usedIds = new Set(), editor, dirty = false, saveTimer = null;
+let sequence = 0, usedIds = new Set(), editor, dirty = false, saveTimer = null, documentRevision = 0, openToken = 0;
 function nextId() { let id; do id = `node-${++sequence}`; while (usedIds.has(id)); usedIds.add(id); return id; }
 let widths = new Map();
 function measureCached(text) { let w = widths.get(text); if (w === undefined) { if (widths.size > 50000) widths = new Map(); w = measureContext.measureText(text).width; widths.set(text, w); } return w; }
@@ -33,8 +33,12 @@ function makeEditor(doc) {
   usedIds = new Set(doc.document.nodes.map((n) => n.id).concat(doc.document.relationships.map((r) => r.id)));
   return createEditor(doc, measureCached, nextId, { trustCandidate: true });
 }
-const restored = readAutosave(localStorage);
+let storage = null;
+try { storage = window.localStorage; } catch { /* restricted browser context; file save remains available */ }
+const restored = readAutosave(storage);
 editor = makeEditor(restored?.ok ? restored.document : blank());
+if (!storage) $('save-note').textContent = 'Browser autosave unavailable · use Save file';
+else if (restored && !restored.ok) $('save-note').textContent = 'Browser autosave could not be read · open a saved file';
 let view = resetView(1, 1), size, frame = null, page = 0;
 const pageSize = 80;
 function announce(message) { $('app-status').textContent = message; }
@@ -48,30 +52,56 @@ const diagContext = () => ({ Browser: navigator.userAgent, 'Screen pixel ratio':
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 $('speed-report').onclick = () => { download(`mind-mapper-speed-${stamp()}.txt`, diag.speedReport(diagContext())); announce('Speed report downloaded.'); };
 $('error-log').onclick = () => { download(`mind-mapper-errors-${stamp()}.txt`, diag.errorLog(diagContext())); announce(`Error log downloaded (${diag.errorCount} errors).`); };
+function flushAutosave() {
+  if (saveTimer === null) return;
+  clearTimeout(saveTimer); saveTimer = null;
+  const saved = diag.time('autosave', () => writeAutosave(storage, editor.document));
+  if (saved) $('save-note').textContent = dirty ? 'Unsaved file changes · autosaved in this browser' : 'Autosaved in this browser';
+  else {
+    $('save-note').textContent = storage ? 'Unsaved file changes · autosave failed; save a file' : 'Unsaved file changes · autosave unavailable; save a file';
+    diag.logError('autosave', 'Browser autosave failed.', '');
+  }
+}
 function markChanged() {
-  dirty = true; $('save-note').textContent = 'Unsaved file changes · autosaved in this browser';
-  clearTimeout(saveTimer); saveTimer = setTimeout(() => diag.time('autosave', () => writeAutosave(localStorage, editor.document)), 400);
+  documentRevision += 1; dirty = true;
+  $('save-note').textContent = storage ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
+  clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 400);
 }
 function replaceMap(doc, message) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
-  editor = makeEditor(doc); page = 0; dirty = false; clearTimeout(saveTimer); writeAutosave(localStorage, doc);
-  $('save-note').textContent = 'Autosaved in this browser'; view = fitView(editor.layout.bounds, size.width, size.height);
+  editor = makeEditor(doc); page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
+  const saved = writeAutosave(storage, doc);
+  $('save-note').textContent = saved ? 'Autosaved in this browser' : storage ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
+  if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
+  view = fitView(editor.layout.bounds, size.width, size.height);
   update(); announce(message);
 }
-const unsavedOk = () => !dirty || window.confirm('Your latest changes are autosaved in this browser but not saved to a file. Continue?');
+window.addEventListener('pagehide', flushAutosave);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAutosave(); });
+const unsavedOk = () => !dirty || window.confirm('Your latest changes are not saved to a file. Continue and replace them?');
 const fileMenu = $('file-menu');
 fileMenu.addEventListener('click', (event) => { if (event.target.closest('button')) fileMenu.open = false; });
 document.addEventListener('pointerdown', (event) => { if (fileMenu.open && !fileMenu.contains(event.target)) fileMenu.open = false; });
 fileMenu.addEventListener('keydown', (event) => { if (event.key === 'Escape' && fileMenu.open) { fileMenu.open = false; fileMenu.querySelector('summary').focus(); } });
-$('new').onclick = () => { if (unsavedOk()) replaceMap(blank(), 'New map started.'); };
+$('new').onclick = () => { if (unsavedOk()) { openToken += 1; replaceMap(blank(), 'New map started.'); } };
 $('open').onclick = () => { if (!editor.editing && unsavedOk()) $('file').click(); };
 $('file').onchange = async () => {
   const file = $('file').files[0]; $('file').value = ''; if (!file) return;
+  const token = ++openToken, revision = documentRevision;
   if (file.size > MAX_FILE_BYTES) { announce('That file is too large (5 MB limit).'); return; }
-  const loaded = loadFromText(await file.text());
-  if (!loaded.ok) { announce(loaded.message); return; }
-  announce('Opening...'); await premeasure(loaded.document);
-  replaceMap(loaded.document, `Opened ${file.name}.`);
+  try {
+    const loaded = loadFromText(await file.text());
+    if (token !== openToken) return;
+    if (!loaded.ok) { announce(loaded.message); return; }
+    announce('Opening...'); await premeasure(loaded.document);
+    if (token !== openToken) return;
+    if (documentRevision !== revision && !unsavedOk()) { announce('Open cancelled. Your current map is unchanged.'); return; }
+    replaceMap(loaded.document, `Opened ${file.name}.`);
+  } catch (error) {
+    if (token !== openToken) return;
+    diag.logError('file read', error?.message ?? error, error?.stack ?? '');
+    announce('Could not read that file. Your current map is unchanged.');
+  }
 };
 $('save').onclick = () => {
   const out = toFileText(editor.document); if (!out.ok) { announce(out.message); return; }
@@ -149,13 +179,13 @@ function action(method) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
   const result = diag.time(`edit ${method}`, () => editor[method]());
   if (!result.ok) announce(result.error.message);
-  else { announce(`${method === 'deleteSelected' ? 'Branch deleted' : method === 'addChild' ? 'Child added' : method === 'undo' ? 'Undone' : 'Redone'}. Autosaved in this browser.`); markChanged(); update(); reveal(); }
+  else { announce(`${method === 'deleteSelected' ? 'Branch deleted' : method === 'addChild' ? 'Child added' : method === 'undo' ? 'Undone' : 'Redone'}.`); markChanged(); update(); reveal(); }
   return result;
 }
 $('editor').onsubmit = (event) => {
   event.preventDefault(); const result = diag.time('edit commit', () => editor.commitEdit($('label-input').value));
   if (!result.ok) { $('edit-error').textContent = result.error.message; $('label-input').setAttribute('aria-invalid', 'true'); $('label-input').focus(); return; }
-  finishEdit(); reveal(); markChanged(); announce('Label updated. Autosaved in this browser.');
+  finishEdit(); reveal(); markChanged(); announce('Label updated.');
 };
 $('cancel').onclick = cancelEdit;
 $('label-input').onkeydown = (event) => {
