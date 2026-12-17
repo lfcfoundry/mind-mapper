@@ -10,16 +10,21 @@ export function screenToViewport(point, rect) {
   return { x: point.x - rect.left, y: point.y - rect.top };
 }
 export function pan(view, dx, dy) { return { ...view, x: view.x + dx, y: view.y + dy }; }
-export function zoomAt(view, point, factor) {
-  const scale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, view.scale * factor));
+export function zoomAt(view, point, factor, minimum = MIN_ZOOM) {
+  const scale = Math.max(minimum, Math.min(MAX_ZOOM, view.scale * factor));
   const world = viewportToWorld(point, view);
   return { scale, x: point.x - world.x * scale, y: point.y - world.y * scale };
 }
 export function resetView(width, height) { return { scale: 1, x: width / 2, y: height / 2 }; }
 export function fitView(bounds, width, height) {
-  const scale = Math.max(MIN_ZOOM, Math.min(1.5, (width - 32) / bounds.width, (height - 32) / bounds.height));
+  // A complete overview may need less than the normal interactive zoom floor.
+  const scale = Math.min(1.5, Math.max(1, width - 32) / bounds.width, Math.max(1, height - 32) / bounds.height);
   return { scale, x: width / 2 - (bounds.x + bounds.width / 2) * scale,
     y: height / 2 - (bounds.y + bounds.height / 2) * scale };
+}
+export function minimumZoom(bounds, width, height) { return Math.min(MIN_ZOOM, fitView(bounds, width, height).scale); }
+export function readView(node, width, height) {
+  return { scale: 1, x: width / 2 - node.x - node.width / 2, y: height / 2 - node.y - node.height / 2 };
 }
 export function canvasSize(width, height, dpr = 1) {
   const ratio = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;

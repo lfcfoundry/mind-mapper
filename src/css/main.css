@@ -35,7 +35,7 @@ footer p { margin: 4px 0; }
 #editor label { display: block; font-size: 12px; margin-bottom: 6px; }
 textarea { display: block; width: 100%; min-height: 78px; resize: vertical; margin-bottom: 8px; border: 1px solid var(--border); padding: 8px; }
 #edit-error { display: block; color: var(--error); font-size: 12px; }
-@media (max-width: 700px) { header { padding: 12px; } .session-note { max-width: 135px; } .toolbar { padding: 8px; gap: 4px; } button, select { padding-inline: 9px; } .workspace { display: flex; flex-direction: column; } #stage { height: 58dvh; min-height: 320px; } aside { border-left: 0; border-top: 1px solid var(--border); max-height: 34dvh; } footer { padding-inline: 12px; } }
+@media (max-width: 700px) { header { padding: 12px; } .session-note { max-width: 135px; } .toolbar { padding: 8px; gap: 4px; } button, select { padding-inline: 9px; } #read-selected { display: none; } .workspace { display: flex; flex-direction: column; } #stage { height: 58dvh; min-height: 320px; } aside { border-left: 0; border-top: 1px solid var(--border); max-height: 34dvh; } footer { padding-inline: 12px; } }
 
 canvas:focus-visible { outline-offset: -4px; }
 

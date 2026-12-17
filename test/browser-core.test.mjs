@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createDocument } from '../src/js/model/create.js';
 import { createEditor } from '../src/js/browser/controller.js';
 import { measureLabel } from '../src/js/browser/measurement.js';
-import { worldToViewport, viewportToWorld, screenToViewport, pan, zoomAt, fitView, resetView, canvasSize, hitTest, MIN_ZOOM, MAX_ZOOM } from '../src/js/browser/viewport.js';
+import { worldToViewport, viewportToWorld, screenToViewport, pan, zoomAt, fitView, minimumZoom, readView, resetView, canvasSize, hitTest, MIN_ZOOM, MAX_ZOOM } from '../src/js/browser/viewport.js';
 const initial = () => createDocument({ id: 'doc', rootId: 'root', rootLabel: 'Root' });
 function editor() { let id = 0; return createEditor(initial(), (s) => Array.from(s).length * 8, () => `child-${++id}`); }
 function close(a, b) { assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`); }
@@ -34,6 +34,44 @@ test('fit and responsive backing sizes handle narrow, wide and high DPR viewport
     assert.deepEqual(resetView(w, h), { scale: 1, x: w / 2, y: h / 2 });
   }
 });
+test('complete overviews fit large bounds below the ordinary zoom floor', () => {
+  const bounds = { x: -9900, y: -9900, width: 19800, height: 19800 }, snapshot = { ...bounds };
+  for (const [width, height] of [[1020, 655], [390, 489]]) {
+    const view = fitView(bounds, width, height);
+    assert.ok(view.scale > 0 && view.scale < MIN_ZOOM);
+    const start = worldToViewport(bounds, view);
+    const end = worldToViewport({ x: bounds.x + bounds.width, y: bounds.y + bounds.height }, view);
+    assert.ok(start.x >= 16 - 1e-8 && start.y >= 16 - 1e-8);
+    assert.ok(end.x <= width - 16 + 1e-8 && end.y <= height - 16 + 1e-8);
+    assert.equal(minimumZoom(bounds, width, height), view.scale);
+  }
+  assert.deepEqual(bounds, snapshot);
+  assert.equal(minimumZoom({ x: 0, y: 0, width: 100, height: 50 }, 1020, 655), MIN_ZOOM);
+});
+test('zooming at a map-specific floor keeps pointer anchors and avoids an inward jump', () => {
+  const bounds = { x: -10000, y: -10000, width: 20000, height: 20000 };
+  const view = fitView(bounds, 1000, 600), floor = minimumZoom(bounds, 1000, 600), anchor = { x: 120, y: 90 };
+  assert.deepEqual(zoomAt(view, anchor, .8, floor), view);
+  const zoomed = zoomAt(view, anchor, 1.25, floor);
+  close(zoomed.scale, view.scale * 1.25);
+  assert.ok(zoomed.scale < MIN_ZOOM);
+  const before = viewportToWorld(anchor, view), after = viewportToWorld(anchor, zoomed);
+  close(before.x, after.x); close(before.y, after.y);
+  const restored = zoomAt(zoomed, anchor, .8, floor);
+  close(restored.scale, view.scale); close(restored.x, view.x); close(restored.y, view.y);
+});
+test('reading view centers any selected node at original text scale without changing geometry', () => {
+  const node = { x: 15600, y: -7200, width: 240, height: 94 }, before = { ...node };
+  for (const [width, height] of [[1020, 655], [390, 489]]) {
+    const view = readView(node, width, height), center = worldToViewport({ x: node.x + node.width / 2, y: node.y + node.height / 2 }, view);
+    assert.equal(view.scale, 1); close(center.x, width / 2); close(center.y, height / 2);
+  }
+  assert.deepEqual(node, before);
+});
+test('tiny viewports retain a finite positive overview scale', () => {
+  const view = fitView({ x: -20, y: -30, width: 1000000, height: 2000000 }, 1, 1);
+  assert.ok(view.scale > 0 && Object.values(view).every(Number.isFinite));
+});
 test('hit testing follows transformed rectangles and last drawn overlap wins', () => {
   const layout = { nodesById: { a: { id: 'a', x: 0, y: 0, width: 50, height: 30 }, b: { id: 'b', x: 10, y: 10, width: 50, height: 30 } } };
   const snapshot = structuredClone(layout), view = { x: 100, y: 200, scale: 2 };
@@ -59,6 +97,21 @@ test('label edit commit uses commands, cancellation is inert, invalid edits stay
   assert.equal(model.document.document.nodes[0].label, 'New root');
   model.undo(); assert.deepEqual(model.document, snapshot);
   model.redo(); assert.equal(model.document.document.nodes[0].label, 'New root');
+});
+test('repeated edit cancellation preserves existing undo and pending redo', () => {
+  const model = editor(); model.addChild(); model.beginEdit(); model.commitEdit('Committed child');
+  const committed = model.document;
+  model.undo();
+  const before = model.document, generation = model.generation;
+  for (let i = 0; i < 3; i += 1) {
+    model.beginEdit(); model.cancelEdit();
+    assert.equal(model.editing, null); assert.deepEqual(model.document, before);
+    assert.equal(model.canUndo, true); assert.equal(model.canRedo, true);
+    assert.equal(model.generation, generation);
+  }
+  model.redo(); assert.deepEqual(model.document, committed);
+  model.undo(); assert.deepEqual(model.document, before);
+  model.undo(); assert.deepEqual(model.document, initial());
 });
 test('add/delete integrate history, protect root and preserve surviving selection', () => {
   const model = editor(); assert.equal(model.deleteSelected().ok, false);
