@@ -5,12 +5,12 @@
 - New: each top-level branch has its own color and number (a numbered badge on the map, "1 ·" in the outline), so color is never the only cue.
 - New: an empty map shows a Start your map card with Add first topic; buttons show their shortcut; a Keyboard shortcuts list sits in the footer.
 - New: new topics fade and grow in briefly (skipped when your system asks for reduced motion).
-- Checked 2026.12.17 in Firefox 158.0, ungoogled Chromium 156.0.8078.79 and WebKitGTK 2.54.5 (not Safari; no DMA-BUF in the cloud test machine): 61 of 61 browser checks pass in each. Picture baselines refreshed (8 states each in Firefox and Chromium, light and dark, phone and desktop, including the empty-map welcome). Not tested: real phones or tablets, screen readers, forced-colors mode, text enlargement.
+- Checked 2026.12.17 in Firefox 158.0, ungoogled Chromium 156.0.8078.79 and WebKitGTK 2.54.5 (not Safari): 61 of 61 browser checks pass in each. Picture baselines refreshed (8 states each in Firefox and Chromium, light and dark, phone and desktop, including the empty-map welcome). Not tested: real phones or tablets, screen readers, forced-colors mode, text enlargement.
 
 ## 0.2.0 (2026.12.17)
 - New look: one quiet tool bar with grouped actions, rounded topics, smooth curved connectors, a lighter outline, and zoom controls in a small bar under the map so they never cover topics.
 - New: a Dark mode / Light mode button; it follows your system setting until you choose, and remembers your choice.
-- Checked 2026.12.17 in Firefox 158.0, ungoogled Chromium 156.0.8078.79 and WebKitGTK 2.54.5 (no DMA-BUF in the cloud test machine; WebKitGTK is not Safari): 61 of 61 browser checks pass in each. Picture baselines were refreshed for the new look (six states in Firefox and Chromium). Not tested: real phones or tablets, screen readers, forced-colors mode, or text enlargement.
+- Checked 2026.12.17 in Firefox 158.0, ungoogled Chromium 156.0.8078.79 and WebKitGTK 2.54.5 (WebKitGTK is not Safari): 61 of 61 browser checks pass in each. Picture baselines were refreshed for the new look (six states in Firefox and Chromium). Not tested: real phones or tablets, screen readers, forced-colors mode, or text enlargement.
 
 ## 0.1.2 (2026.12.17)
 - Fixed: autosave now says when a save is pending or failed, saves before the page closes or reloads, keeps working when browser storage is blocked, and a file that fails to open or a newer open no longer overwrites your edits.
