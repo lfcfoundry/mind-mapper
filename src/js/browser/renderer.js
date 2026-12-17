@@ -61,7 +61,7 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
     }
     if (tint && node.depth === 1) {
       const r = 11 / view.scale; context.fillStyle = tint; context.beginPath(); context.arc(node.x, node.y, r, 0, Math.PI * 2); context.fill();
-      context.fillStyle = '#ffffff'; context.font = `700 ${12 / view.scale}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillText(String(branchOf.get(node.id) + 1), node.x, node.y + .5 / view.scale);
+      context.fillStyle = tokens.onAccent; context.font = `700 ${12 / view.scale}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillText(String(branchOf.get(node.id) + 1), node.x, node.y + .5 / view.scale);
       context.textAlign = 'start'; context.textBaseline = 'top'; context.font = FONT;
     }
     context.fillStyle = tokens.ink;

@@ -102,7 +102,7 @@ textarea { background: var(--surface); color: var(--ink); }
 #editor button[type=submit]:hover:enabled { background: var(--accent); }
 footer a, footer summary { color: var(--muted); }
 
-/* Round two drafts */
+/* Phone menu, welcome card, shortcuts, branch numbers */
 #welcome { position: absolute; inset: 0 0 60px 0; display: flex; align-items: flex-end; justify-content: center; pointer-events: none; z-index: 1; padding: 12px; }
 #welcome[hidden] { display: none; }
 .welcome-card { pointer-events: auto; margin-bottom: 8px; max-width: 420px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
@@ -116,10 +116,8 @@ kbd { font: inherit; font-size: 12px; padding: 1px 5px; border: 1px solid var(--
 .more-list { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-width: 190px; }
 .more-list button, .more-list select { text-align: left; border-color: transparent; background: transparent; } .more-list label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); padding: 2px 6px; }
 .more-list label select { background: var(--root-surface); color: var(--ink); } .more-list .sep { display: none; }
-.draft-phone header { padding: 4px 10px; } .draft-phone .brand { flex-direction: row; } .draft-phone .session-note { max-width: none; font-size: 11px; }
-.draft-phone #theme { min-height: 36px; }
+@media (max-width: 700px) { header { padding: 4px 10px; } .brand { flex-direction: row; } .session-note { max-width: none; font-size: 11px; } #theme { min-height: 36px; } .eyebrow { display: none; } }
 #outline button[data-branch] { border-inline-start: 5px solid var(--branch); }
 #outline button[data-branch][aria-selected=true] { border-inline-start-width: 5px; }
 .branch-no { font-weight: 700; }
-.draft-phone .eyebrow { display: none; }
 @media (max-width: 700px) { #welcome { align-items: flex-end; padding-bottom: 8px; } .welcome-card { margin-top: 0; } }

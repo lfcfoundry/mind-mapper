@@ -4,7 +4,7 @@ import { FONT } from './browser/measurement.js';
 import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
 import { createDiagnostics } from './browser/diagnostics.js';
 import { renderMap } from './browser/renderer.js';
-import { VISUAL_TOKENS, DARK_TOKENS } from './browser/visual-tokens.js';
+import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
 import { worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
 const $ = (id) => document.getElementById(id);
@@ -177,7 +177,7 @@ function update(focusOutline = false) {
   $('add').disabled = !editor.selectedId; $('edit').disabled = !editor.selectedId;
   $('read-selected').disabled = !editor.selectedId;
   $('delete').disabled = !editor.selectedId || editor.selectedId === editor.rootId;
-  refreshOutline(focusOutline, true); draftRefresh(); invalidate();
+  refreshOutline(focusOutline, true); refreshExtras(); invalidate();
 }
 function reveal() {
   const node = editor.layout.nodesById[editor.selectedId]; if (!node) return;
@@ -295,14 +295,13 @@ new ResizeObserver(resize).observe(stage); window.addEventListener('resize', res
 function watchDpr() { const media = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`); media.addEventListener('change', () => { resize(); watchDpr(); }, { once: true }); }
 watchDpr(); resize(); update();
 
-// ---- Round two drafts (review only): ?draft=phone,color,welcome (any mix) or window.MM_DRAFT. Removed once the owner decides.
-var drafts = new Set((new URLSearchParams(location.search).get('draft') || window.MM_DRAFT || '').split(',').filter(Boolean));
-const BRANCH_COLORS = { light: ['#2563a8', '#1f7a4d', '#b45f06', '#7b3fa0', '#a8326b', '#0f7a86'], dark: ['#6aa8f0', '#5fcf93', '#f0a14d', '#c394ea', '#ee7fb4', '#52c9d6'] };
+// ---- Compact phone menu, numbered branch colors, welcome card, shortcut hints and entrance motion.
+var ready = false; // update() first runs before this section is set up
 const enterAt = new Map(); let knownIds = null; const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 function drawOptions() {
   const out = {};
-  if (drafts.has('color')) out.branchColors = BRANCH_COLORS[theme];
-  if (drafts.has('motion') && enterAt.size) {
+  out.branchColors = BRANCH_COLORS[theme];
+  if (enterAt.size) {
     const now = performance.now(), map = new Map();
     for (const [id, t0] of enterAt) { const p = Math.min(1, (now - t0) / 180); if (p >= 1) enterAt.delete(id); else map.set(id, 1 - (1 - p) * (1 - p)); }
     if (map.size) { out.enter = map; requestAnimationFrame(invalidate); }
@@ -310,9 +309,7 @@ function drawOptions() {
   return out;
 }
 const moved = [];
-function placePhoneMenu() {
-  if (!drafts.has('phone')) return;
-  document.body.classList.add('draft-phone');
+function placeMoreMenu() {
   const narrow = matchMedia('(max-width: 700px)').matches;
   let menu = $('more-menu');
   if (narrow && !menu) {
@@ -321,14 +318,14 @@ function placePhoneMenu() {
     for (const el of [document.querySelector('.layout-pick'), $('delete'), $('undo'), $('redo'), $('theme')]) { const ph = document.createComment('slot'); el.replaceWith(ph); moved.push([el, ph]); menu.lastChild.append(el); }
   } else if (!narrow && menu) { for (const [el, ph] of moved.splice(0)) ph.replaceWith(el); menu.remove(); }
 }
-function draftRefresh() {
-  if (!drafts) return; // first update runs before this section is set up
-  if (drafts.has('motion') && !calm) {
+function refreshExtras() {
+  if (!ready) return;
+  if (!calm) {
     const ids = Object.keys(editor.layout.nodesById);
     if (knownIds && ids.some((id) => !knownIds.has(id)) && knownIds !== null) for (const id of ids) if (!knownIds.has(id)) enterAt.set(id, performance.now());
     knownIds = new Set(ids);
   }
-  if (drafts.has('welcome')) {
+  {
     const show = Object.keys(editor.layout.nodesById).length === 1 && !editor.editing;
     $('welcome').hidden = !show;
     if (show && size && size.width) { // keep the center topic clear of the card: center it in the space above the card
@@ -336,7 +333,7 @@ function draftRefresh() {
       view = { ...view, x: size.width / 2 - (node.x + node.width / 2) * view.scale, y: Math.max(40, free / 2) - (node.y + node.height / 2) * view.scale };
     }
   }
-  if (drafts.has('color')) {
+  {
     const byNode = new Map(); let next = 0;
     for (const edge of editor.layout.structuralEdges) byNode.set(edge.childId, byNode.has(edge.parentId) ? byNode.get(edge.parentId) : next++);
     for (const button of $('outline').children) {
@@ -348,11 +345,11 @@ function draftRefresh() {
     }
   }
 }
-if (drafts.has('welcome')) {
+{
   $('welcome-add').onclick = () => { editor.select(editor.rootId); update(); if (action('addChild')?.ok) beginEdit(); };
   $('welcome-rename').onclick = () => { editor.select(editor.rootId); update(); beginEdit(); };
 }
-if (drafts.has('hints')) {
+{
   $('add').title = 'Add child (Insert)'; $('edit').title = 'Edit label (Enter or F2)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
-} else $('shortcuts').hidden = true;
-placePhoneMenu(); addEventListener('resize', () => { placePhoneMenu(); draftRefresh(); invalidate(); }); draftRefresh(); invalidate();
+}
+ready = true; placeMoreMenu(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();

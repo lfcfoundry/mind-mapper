@@ -19,17 +19,19 @@ const states = [
   ['phone-map', 390, 800, async () => {}],
   ['desktop-file-menu', 1280, 800, async (p) => { await p.click('#file-menu summary'); }],
   ['desktop-dark', 1280, 800, async (p) => { await p.click('#theme'); }],
-  ['phone-dark', 390, 800, async (p) => { await p.click('#theme'); }],
+  ['phone-dark', 390, 800, async (p) => { await p.evaluate(() => document.getElementById('theme').click()); }],
+  ['desktop-welcome', 1280, 800, async () => {}, true],
+  ['phone-welcome', 390, 800, async () => {}, true],
   ['desktop-editing', 1280, 800, async (p) => { await p.keyboard.press('Enter'); }],
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function shot(browser, name, width, height, act) {
+async function shot(browser, name, width, height, act, empty = false) {
   const page = await browser.newPage(); await page.setViewport({ width, height, deviceScaleFactor: 1 });
   await page.goto('file://' + root + 'dist/mind-mapper.html');
   await page.evaluate(() => { try { localStorage.clear(); } catch {} });
   await page.goto('file://' + root + 'dist/mind-mapper.html');
-  await page.evaluate((txt) => { const dt = new DataTransfer(); dt.items.add(new File([txt], 'trip.json')); const i = document.getElementById('file'); i.files = dt.files; i.dispatchEvent(new Event('change')); }, sample);
-  await page.waitForFunction(() => /Opened/.test(document.getElementById('app-status').textContent), { timeout: 10000 });
+  if (!empty) await page.evaluate((txt) => { const dt = new DataTransfer(); dt.items.add(new File([txt], 'trip.json')); const i = document.getElementById('file'); i.files = dt.files; i.dispatchEvent(new Event('change')); }, sample);
+  if (!empty) await page.waitForFunction(() => /Opened/.test(document.getElementById('app-status').textContent), { timeout: 10000 });
   await page.evaluate(() => { document.getElementById('app-status').textContent = 'Ready'; document.getElementById('save-note').textContent = ''; });
   await act(page); await sleep(300);
   const png = Buffer.from(await page.screenshot({ type: 'png', encoding: 'base64' }), 'base64'); await page.close(); return png;
@@ -51,9 +53,9 @@ for (const name of browsers) {
     : { executablePath: process.env.CHROMIUM, headless: true, args: ['--no-sandbox'] };
   const browser = await puppeteer.launch(launch); console.log(name, await browser.version());
   const judge = await browser.newPage(); await judge.goto('about:blank');
-  for (const [state, w, h, act] of states) {
+  for (const [state, w, h, act, empty] of states) {
     const dir = `${root}test/picture/${name}`; const file = `${dir}/${state}.png`;
-    const png = await shot(browser, state, w, h, act);
+    const png = await shot(browser, state, w, h, act, empty);
     if (update || !existsSync(file)) { mkdirSync(dir, { recursive: true }); writeFileSync(file, png); console.log('  baseline written', state); continue; }
     const m = await match(judge, readFileSync(file), png);
     const ok = m >= THRESHOLD; if (!ok) failed = true;
