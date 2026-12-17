@@ -4,7 +4,7 @@ import { FONT } from './browser/measurement.js';
 import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
 import { createDiagnostics } from './browser/diagnostics.js';
 import { renderMap } from './browser/renderer.js';
-import { worldToViewport, screenToViewport, zoomAt, pan, fitView, resetView, canvasSize, hitTest } from './browser/viewport.js';
+import { worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('map'), stage = $('stage'), context = canvas.getContext('2d');
@@ -120,10 +120,15 @@ function positionEditor() {
 }
 function draw() {
   frame = null; diag.time('draw', () => renderMap(context, editor, view, size)); positionEditor(); diag.markFirstDraw();
-  $('zoom-label').textContent = `${Math.round(view.scale * 100)}%`;
+  $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
+  $('view-hint').hidden = view.scale >= 1;
 }
 function invalidate() { if (frame === null) frame = requestAnimationFrame(draw); }
 let ordered_cache = null, orderedGeneration = -1, orderedEditor = null; // outline order only changes when the map does
+function zoomView(base, point, factor) {
+  // Keep an already smaller view after resize/document edits from jumping inward.
+  return zoomAt(base, point, factor, Math.min(base.scale, minimumZoom(editor.layout.bounds, size.width, size.height)));
+}
 function refreshOutline(focusSelected = false, followSelection = false) {
   if (orderedGeneration !== editor.generation || orderedEditor !== editor) { ordered_cache = hierarchy(editor.document); orderedGeneration = editor.generation; orderedEditor = editor; }
   const ordered = ordered_cache;
@@ -158,6 +163,7 @@ function refreshOutline(focusSelected = false, followSelection = false) {
 function update(focusOutline = false) {
   $('undo').disabled = !editor.canUndo; $('redo').disabled = !editor.canRedo;
   $('add').disabled = !editor.selectedId; $('edit').disabled = !editor.selectedId;
+  $('read-selected').disabled = !editor.selectedId;
   $('delete').disabled = !editor.selectedId || editor.selectedId === editor.rootId;
   refreshOutline(focusOutline, true); invalidate();
 }
@@ -202,11 +208,20 @@ $('delete').onclick = deleteBranch;
 $('undo').onclick = () => action('undo'); $('redo').onclick = () => action('redo');
 $('layout').onchange = () => { diag.time('layout switch', () => editor.setLayout($('layout').value)); view = fitView(editor.layout.bounds, size.width, size.height); update(); announce('Layout changed.'); };
 $('fit').onclick = () => { view = fitView(editor.layout.bounds, size.width, size.height); invalidate(); };
+$('read-selected').onclick = () => {
+  const node = editor.layout.nodesById[editor.selectedId]; if (!node) return;
+  view = readView(node, size.width, size.height); invalidate();
+  announce('Selected topic at 100%. Pan or select another topic in the outline to keep reading.');
+};
 $('reset').onclick = () => { view = resetView(size.width, size.height); invalidate(); };
-for (const [id, factor] of [['zoom-in', 1.25], ['zoom-out', .8]]) $(id).onclick = () => { view = zoomAt(view, { x: size.width / 2, y: size.height / 2 }, factor); invalidate(); };
+for (const [id, factor] of [['zoom-in', 1.25], ['zoom-out', .8]]) $(id).onclick = () => { view = zoomView(view, { x: size.width / 2, y: size.height / 2 }, factor); invalidate(); };
 $('previous').onclick = () => { page -= 1; refreshOutline(); };
 $('next').onclick = () => { page += 1; refreshOutline(); };
 $('app').addEventListener('keydown', (event) => {
+  // An active edit owns Escape even when keyboard focus is on another app control.
+  // Respect input composition and controls that already consumed the key.
+  if (event.defaultPrevented || event.isComposing) return;
+  if (editor.editing && event.key === 'Escape') { event.preventDefault(); cancelEdit(); return; }
   if (event.target.closest('textarea, input, select') || editor.editing) return;
   if ((event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())) {
     event.preventDefault(); action(event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo'); return;
@@ -223,7 +238,11 @@ const pointers = new Map(); let gesture = null;
 function local(event) { return screenToViewport({ x: event.clientX, y: event.clientY }, canvas.getBoundingClientRect()); }
 function pair() { const points = Array.from(pointers.values()); return { center: { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }, distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) }; }
 canvas.onpointerdown = (event) => {
-  if (editor.editing || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  if (editor.editing) {
+    // Returning alone permits the browser's default pointer focus transfer.
+    event.preventDefault(); $('label-input').focus({ preventScroll: true }); return;
+  }
   canvas.focus({ preventScroll: true }); canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, local(event));
   if (pointers.size === 1) gesture = { start: local(event), base: { ...view }, moved: false, pinch: false };
   if (pointers.size === 2) { const info = pair(); gesture = { ...gesture, pinch: true, base: { ...view }, ...info }; }
@@ -232,7 +251,7 @@ canvas.onpointermove = (event) => {
   if (!pointers.has(event.pointerId) || !gesture) return;
   const point = local(event); pointers.set(event.pointerId, point);
   if (pointers.size === 2) {
-    const info = pair(); view = pan(zoomAt(gesture.base, gesture.center, info.distance / Math.max(1, gesture.distance)), info.center.x - gesture.center.x, info.center.y - gesture.center.y); invalidate();
+    const info = pair(); view = pan(zoomView(gesture.base, gesture.center, info.distance / Math.max(1, gesture.distance)), info.center.x - gesture.center.x, info.center.y - gesture.center.y); invalidate();
   } else if (!gesture.pinch) {
     const dx = point.x - gesture.start.x, dy = point.y - gesture.start.y;
     if (Math.hypot(dx, dy) > 8) gesture.moved = true;
@@ -252,7 +271,7 @@ canvas.onpointerup = (event) => release(event);
 canvas.onpointercancel = (event) => release(event, true);
 canvas.onlostpointercapture = (event) => release(event, true);
 canvas.ondblclick = (event) => { if (editor.editing) return; editor.select(hitTest(editor.layout, local(event), view)); update(); beginEdit(); };
-canvas.addEventListener('wheel', (event) => { event.preventDefault(); if (editor.editing) return; view = zoomAt(view, local(event), Math.exp(-Math.max(-200, Math.min(200, event.deltaY)) * .005)); invalidate(); }, { passive: false });
+canvas.addEventListener('wheel', (event) => { event.preventDefault(); if (editor.editing) return; view = zoomView(view, local(event), Math.exp(-Math.max(-200, Math.min(200, event.deltaY)) * .005)); invalidate(); }, { passive: false });
 function resize() {
   const rect = stage.getBoundingClientRect(); const next = canvasSize(rect.width, rect.height, window.devicePixelRatio);
   if (size && next.pixelWidth === size.pixelWidth && next.pixelHeight === size.pixelHeight && next.dpr === size.dpr && next.width === size.width && next.height === size.height) return;
