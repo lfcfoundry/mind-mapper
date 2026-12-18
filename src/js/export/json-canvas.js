@@ -9,9 +9,9 @@ const SIDES = {
   'top-to-bottom': ['bottom', 'top'], 'bottom-to-top': ['top', 'bottom'],
 };
 
-function sideToward(a, b) { // the side of box a that faces box b (radial layout and typed links)
-  const dx = (b.x + b.width / 2) - (a.x + a.width / 2), dy = (b.y + b.height / 2) - (a.y + a.height / 2);
-  return Math.abs(dx) * a.height >= Math.abs(dy) * a.width ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
+function sideToward(R, a, b) { // the side of box a that faces box b (radial layout and typed links); R holds x, y, width, height per card
+  const dx = (R[4 * b] + R[4 * b + 2] / 2) - (R[4 * a] + R[4 * a + 2] / 2), dy = (R[4 * b + 1] + R[4 * b + 3] / 2) - (R[4 * a + 1] + R[4 * a + 3] / 2);
+  return Math.abs(dx) * R[4 * a + 3] >= Math.abs(dy) * R[4 * a + 2] ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
 }
 
 function cardText(item, quotes) {
@@ -40,38 +40,80 @@ export function viewFromModel(model, layout) { // a version 2 map plus a layout 
     item: (id) => items.get(id), link: (id) => typed.find((l) => l.id === id), home: (id) => homes.get(id), quotes: d.quotes ?? [] };
 }
 
+// Card size for the words a card really carries: a card with a kind line, status, note or quote is widened to the app's widest label box
+// and made tall enough for its lines (about 9 px a letter, 22 px a line), so another app does not cut the text off.
+const CARD_WIDTH = 252, LINE = 22, PAD = 28, LETTER = 9, GAP = 12;
+export function cardHeightFor(text, width) {
+  const perLine = Math.max(4, Math.floor((width - 32) / LETTER)); let lines = 0;
+  for (const paragraph of text.split('\n')) lines += Math.max(1, Math.ceil([...paragraph].reduce((n, c) => n + (c.codePointAt(0) > 0x2e7f ? 2 : 1), 0) / perLine));
+  return lines * LINE + PAD;
+}
+
+// Cards that grew can land on a neighbor: each card, in file order, moves down until it clears every card placed before it.
+// A grid of 256 px cells keeps the check fast on 50,000 cards; nothing else about the map changes.
+function* clearOverlaps(R, count, shouldYield) {
+  const CELL = 256, grid = new Map(), key = (cx, cy) => cx * 4194304 + cy;
+  for (let i = 0; i < count; i++) {
+    const x = R[4 * i], w = R[4 * i + 2], h = R[4 * i + 3]; let moved = true;
+    while (moved) {
+      moved = false; const y = R[4 * i + 1], x0 = Math.floor(x / CELL), x1 = Math.floor((x + w) / CELL), y0 = Math.floor(y / CELL), y1 = Math.floor((y + h) / CELL);
+      for (let cx = x0; cx <= x1 && !moved; cx++) for (let cy = y0; cy <= y1 && !moved; cy++) for (const o of grid.get(key(cx, cy)) ?? []) {
+        if (x < R[4 * o] + R[4 * o + 2] + GAP && R[4 * o] < x + w + GAP && y < R[4 * o + 1] + R[4 * o + 3] + GAP && R[4 * o + 1] < y + h + GAP) { R[4 * i + 1] = R[4 * o + 1] + R[4 * o + 3] + GAP; moved = true; break; }
+      }
+    }
+    const y = R[4 * i + 1];
+    for (let cx = Math.floor(x / CELL); cx <= Math.floor((x + w) / CELL); cx++) for (let cy = Math.floor(y / CELL); cy <= Math.floor((y + h) / CELL); cy++) {
+      const k = key(cx, cy); const list = grid.get(k); if (list) list.push(i); else grid.set(k, [i]);
+    }
+    if (shouldYield()) yield;
+  }
+}
+
 // Built in steps: the generator yields whenever shouldYield() says the short slice is used up, so a big map never holds the page.
-// Each card and arrow is one line of JSON; the pieces are joined by the browser's Blob, so no giant string is built here.
+// Each card and arrow is one line of JSON, turned into bytes in small pieces as it is written (one big pile of strings handed to the Blob at the end held the page 44 ms at 50,000 topics).
+// Card boxes live in one number array and card text is made again when it is written, so almost nothing stays alive between slices (that kept the browser's memory cleanup short).
 function* canvasGenerator(view, shouldYield) {
   const boxes = view.boxes; if (!view.nodes || !boxes) return { ok: false, message: 'There is no map to export.' };
   const quotes = new Map();
   for (const q of view.quotes) { const list = quotes.get(q.sourceId) ?? []; list.push(q); quotes.set(q.sourceId, list); }
-  const pair = SIDES[view.direction], parts = [], encoder = new TextEncoder(); let count = 0, buffer = '{\n"nodes": [\n';
-  // Text is turned into bytes in small pieces as it is written; handing the browser one big pile of strings later costs a long block (44 ms at 50,000 topics).
-  const emit = (text) => { buffer += text; if (buffer.length > 24000) { parts.push(encoder.encode(buffer)); buffer = ''; } };
-  for (const n of view.nodes) {
+  const pair = SIDES[view.direction], parts = [], keep = (bytes) => parts.push(bytes), encoder = new TextEncoder(); let count = 0, buffer = '', grew = 0;
+  const emit = (text) => { buffer += text; if (buffer.length > 24000) { keep(encoder.encode(buffer)); buffer = ''; } };
+  const textOf = (n) => { const info = view.item(n.id) ?? {}; return cardText({ id: n.id, kind: info.kind ?? 'idea', text: n.label, note: info.note, status: info.status }, quotes); };
+  const R = new Int32Array(4 * view.nodes.length), at = new Map(); let cards = 0;
+  for (const n of view.nodes) { // 1. how big each card must be
     const b = boxes[n.id]; if (!b) continue;
-    const info = view.item(n.id) ?? {}, kind = info.kind ?? 'idea';
-    const node = { id: n.id, type: 'text', text: cardText({ id: n.id, kind, text: n.label, note: info.note, status: info.status }, quotes), x: Math.round(b.x), y: Math.round(b.y), width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)) };
+    const i = cards++; at.set(n.id, i);
+    let x = Math.round(b.x), y = Math.round(b.y), w = Math.max(1, Math.round(b.width)), h = Math.max(1, Math.round(b.height));
+    const text = textOf(n);
+    if (text !== n.label) { const w0 = w, h0 = h; w = Math.max(w, CARD_WIDTH); h = Math.max(h, cardHeightFor(text, w)); if (w > w0 || h > h0) grew += 1; }
+    R[4 * i] = x; R[4 * i + 1] = y; R[4 * i + 2] = w; R[4 * i + 3] = h;
+    if (shouldYield()) yield;
+  }
+  if (grew) yield* clearOverlaps(R, cards, shouldYield); // 2. only when some card got bigger than the map's own box
+  emit('{\n"nodes": [\n');
+  for (const n of view.nodes) { // 3. cards
+    const i = at.get(n.id); if (i === undefined) continue;
+    const kind = view.item(n.id)?.kind ?? 'idea';
+    const node = { id: n.id, type: 'text', text: textOf(n), x: R[4 * i], y: R[4 * i + 1], width: R[4 * i + 2], height: R[4 * i + 3] };
     const color = KIND_COLOR[kind]; if (color) node.color = color;
     emit((count ? ',\n' : '') + JSON.stringify(node)); count += 1;
     if (shouldYield()) yield;
   }
   const nodes = count; count = 0; let skipped = 0; emit('\n],\n"edges": [\n');
   const edgeTo = (id, from, to, contains, extra) => {
-    const a = boxes[from], b = boxes[to]; if (!a || !b) { skipped += 1; return; }
-    const edge = { id, fromNode: from, toNode: to, fromSide: contains && pair ? pair[0] : sideToward(a, b), toSide: contains && pair ? pair[1] : sideToward(b, a) };
+    const a = at.get(from), b = at.get(to); if (a === undefined || b === undefined) { skipped += 1; return; }
+    const edge = { id, fromNode: from, toNode: to, fromSide: contains && pair ? pair[0] : sideToward(R, a, b), toSide: contains && pair ? pair[1] : sideToward(R, b, a) };
     if (contains) edge.toEnd = 'none'; else Object.assign(edge, extra);
     emit((count ? ',\n' : '') + JSON.stringify(edge)); count += 1;
   };
   const used = new Set();
-  for (const n of view.nodes) { // branches: one plain line from each topic to its parent
+  for (const n of view.nodes) { // 4. branches: one plain line from each topic to its parent
     if (n.parentId === null || n.parentId === undefined) continue;
     let id = view.home(n.id) ?? 'contains-' + n.id; while (used.has(id)) id += '-'; used.add(id);
     edgeTo(id, n.parentId, n.id, true);
     if (shouldYield()) yield;
   }
-  for (const r of view.relationships) { // typed links: arrows with their words
+  for (const r of view.relationships) { // 5. typed links: arrows with their words
     const l = view.link(r.id), type = l?.type ?? (TYPE_WORD[r.label] ? r.label : 'related'), label = l ? l.label : r.label, direction = l ? l.direction : r.direction;
     const word = TYPE_WORD[type] ?? type, extra = { label: label && label !== type ? `${word}: ${label}` : word };
     if (direction === 'undirected') extra.toEnd = 'none';
@@ -79,8 +121,8 @@ function* canvasGenerator(view, shouldYield) {
     edgeTo(id, r.sourceId, r.targetId, false, extra);
     if (shouldYield()) yield;
   }
-  emit('\n]\n}\n'); parts.push(encoder.encode(buffer));
-  return { ok: true, parts, skipped, nodes, edges: count };
+  emit('\n]\n}\n'); keep(encoder.encode(buffer));
+  return { ok: true, parts, skipped, nodes, edges: count, grew };
 }
 
 export function jsonCanvasSteps(view, shouldYield) { return canvasGenerator(view, shouldYield); }

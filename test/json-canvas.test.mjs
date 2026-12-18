@@ -13,7 +13,8 @@ test('cards keep position, size, kind color and the words of the item', () => {
   const out = toJsonCanvas(model(), layout()); assert.ok(out.ok); const c = JSON.parse(out.text);
   assert.equal(c.nodes.length, 3);
   const a = c.nodes.find((n) => n.id === 'a');
-  assert.deepEqual([a.type, a.x, a.y, a.width, a.height, a.color], ['text', 200, -60, 120, 50, '5']);
+  assert.deepEqual([a.type, a.x, a.width, a.color], ['text', 200, 252, '5']); assert.ok(a.height >= 5 * 22 + 28, 'tall enough for its five lines');
+  assert.deepEqual([c.nodes.find((n) => n.id === 'r').width, c.nodes.find((n) => n.id === 'r').height], [100, 50]); // a plain label keeps the map's own box
   assert.match(a.text, /^A claim\n\nClaim · status: open\n\nWhy$/);
   assert.equal(c.nodes.find((n) => n.id === 'r').color, undefined);
   assert.match(c.nodes.find((n) => n.id === 's').text, /> line one\n> line two\n> \(p\. 3\)$/);
@@ -79,4 +80,20 @@ test('every topic, branch, typed link and quote of a real map is in the export, 
   assert.equal(c.edges.find((x) => x.id === 'x1').label, 'supports: Ünï "x"');
   assert.equal(JSON.stringify(c.nodes.find((x) => x.id === 'u').text), JSON.stringify(JSON.parse(out.text).nodes.find((x) => x.id === 'u').text));
   }
+});
+
+import { cardHeightFor } from '../src/js/export/json-canvas.js';
+const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+test('a card is sized for the words it carries, and no two cards overlap', () => {
+  const r = parseAnyMap(oddMap()); let n = 0;
+  const editor = createEditor(r.document, (t) => t.length * 7, () => 'e' + ++n, { trustCandidate: true, trustInitial: true }, r.sidecar);
+  for (const direction of ['left-to-right', 'right-to-left', 'top-to-bottom', 'bottom-to-top', 'radial']) {
+    editor.setLayout(direction);
+    const out = exportView(viewFromEditor(editor, editor.sidecar)); const c = JSON.parse(out.text);
+    for (const node of c.nodes) {
+      if (node.text.includes('\n')) { assert.ok(node.width >= 252, 'wide enough'); assert.ok(node.height >= cardHeightFor(node.text, node.width), `tall enough for ${node.id} in ${direction}`); }
+    }
+    for (let i = 0; i < c.nodes.length; i++) for (let j = i + 1; j < c.nodes.length; j++) assert.ok(!overlap(c.nodes[i], c.nodes[j]), `${c.nodes[i].id} and ${c.nodes[j].id} overlap in ${direction}`);
+  }
+  assert.ok(cardHeightFor('Go by train\n\nClaim · status: open\n\nCheaper than flying', 252) >= 5 * 22 + 28);
 });
