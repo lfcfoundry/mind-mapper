@@ -5,7 +5,7 @@ import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave,
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
 import { layoutTreeAsync } from './layout/layout.js';
-import { renderMap, renderMapSteps } from './browser/renderer.js';
+import { renderMap, renderMapSteps, branchIndexes, branchIndexesStepper } from './browser/renderer.js';
 import { workerDrawSupported, startWorkerDraw } from './browser/worker-draw.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
 import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
@@ -122,7 +122,9 @@ $('file').onchange = async () => {
       // The outline order of a big map is built here in short slices, so the first update after the open does not build it in one block.
       let t = 0; const steps = hierarchyStepper(built.document, () => performance.now() - t > 4); let r;
       do { t = performance.now(); r = steps.next(); if (!r.done) { await nextTask(); if (token !== openToken) return; } } while (!r.done);
-      orderedPre = { editor: built, generation: built.generation, list: r.value }; }
+      orderedPre = { editor: built, generation: built.generation, list: r.value };
+      const bsteps = branchIndexesStepper(built.layout.structuralEdges, () => performance.now() - t > 4); let br;
+      do { t = performance.now(); br = bsteps.next(); if (!br.done) { await nextTask(); if (token !== openToken) return; } } while (!br.done); }
     replaceMap(loaded, loaded.converted ? `Opened ${file.name}. Converted from the older file version; saving writes the new version.` : `Opened ${file.name}.`, built);
   } catch (error) {
     if (token !== openToken) return;
@@ -174,6 +176,14 @@ function runSlice(job) {
   progressive = null; diag.record?.('draw', job.spent);
   context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(job.canvas, 0, 0); afterDraw();
 }
+// The numbers in the round branch badges, written the same way the usual drawing writes them.
+function writeBadgeNumbers(badges, tokens) {
+  if (!badges.length) return;
+  context.save(); context.setTransform(size.dpr, 0, 0, size.dpr, 0, 0); context.translate(view.x, view.y); context.scale(view.scale, view.scale);
+  context.fillStyle = tokens.onAccent; context.font = `700 ${12 / view.scale}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle';
+  for (let i = 0; i < badges.length; i += 3) context.fillText(String(badges[i + 2]), badges[i], badges[i + 1] + .5 / view.scale);
+  context.restore();
+}
 function cancelProgressive() { progressive?.cancel?.(); progressive = null; }
 function draw() {
   frame = null;
@@ -185,7 +195,7 @@ function draw() {
       const job = startWorkerDraw({
         editor, view, size, tokens, colors: options.branchColors, pixelWidth: canvas.width, pixelHeight: canvas.height,
         top: viewportToWorld({ x: 0, y: 0 }, view), bottom: viewportToWorld({ x: size.width, y: size.height }, view), nextTask,
-        onDone: (bitmap) => { if (progressive !== job) { bitmap.close?.(); return; } progressive = null; context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(bitmap, 0, 0); bitmap.close?.(); diag.record?.('draw', performance.now() - startedAt); afterDraw(); },
+        onDone: (bitmap, badges) => { if (progressive !== job) { bitmap.close?.(); return; } progressive = null; context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(bitmap, 0, 0); bitmap.close?.(); writeBadgeNumbers(badges, tokens); diag.record?.('draw', performance.now() - startedAt); afterDraw(); },
         onFail: () => { if (progressive === job) { progressive = null; invalidate(); } },
       });
       progressive = job; return;
@@ -414,8 +424,7 @@ function refreshExtras() {
     }
   }
   {
-    const byNode = new Map(); let next = 0;
-    for (const edge of editor.layout.structuralEdges) byNode.set(edge.childId, byNode.has(edge.parentId) ? byNode.get(edge.parentId) : next++);
+    const byNode = branchIndexes(editor.layout.structuralEdges); // cached for this layout; a big map fills it in slices while opening
     for (const button of $('outline').children) {
       const index = byNode.get(button.dataset.nodeId);
       if (index === undefined) { button.removeAttribute('data-branch'); continue; }

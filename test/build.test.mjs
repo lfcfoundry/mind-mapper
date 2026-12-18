@@ -61,6 +61,9 @@ test("source structure and deterministic self-contained HTML build", async () =>
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=/i);
   assert.doesNotMatch(html, /<link\b[^>]*>/i);
   assert.doesNotMatch(html, /@font-face|@import\s|\burl\(/i);
+  // The guard must still catch a real CSS url(...) and not the word createObjectURL(...) used for the drawing worker.
+  assert.match('a{background:url(x)}', /@font-face|@import\s|\burl\(/i);
+  assert.doesNotMatch('URL.createObjectURL(blob)', /@font-face|@import\s|\burl\(/i);
   assert.doesNotMatch(html, /https?:\/\//i);
   assert.doesNotMatch(html, /\bimport\s*\(/i);
 });

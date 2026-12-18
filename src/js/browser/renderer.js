@@ -8,12 +8,15 @@ function box(context, mode, x, y, w, h, r) {
 }
 // Draft-only: branch index per node (root has none) so colors can follow the top-level branch.
 const branchCache = new WeakMap();
-function branchIndexes(edges) {
+function* branchIndexesSteps(edges, due) {
   if (branchCache.has(edges)) return branchCache.get(edges);
   const byNode = new Map(); let next = 0;
-  for (const edge of edges) byNode.set(edge.childId, byNode.has(edge.parentId) ? byNode.get(edge.parentId) : next++);
+  for (let i = 0; i < edges.length; i += 1) { const edge = edges[i]; byNode.set(edge.childId, byNode.has(edge.parentId) ? byNode.get(edge.parentId) : next++); if ((i & 4095) === 4095 && due()) yield; }
   branchCache.set(edges, byNode); return byNode;
 }
+export function branchIndexes(edges) { return branchIndexesSteps(edges, () => false).next().value; }
+// Fills the cache in short slices (a big map's first update then finds it ready). stepper(due) returns a generator to drive with next().
+export function branchIndexesStepper(edges, due) { return branchIndexesSteps(edges, due); }
 // Typed links (supports, contradicts, causes, related): dashed curves with the type word written next to the path, arrowed when directed.
 // The dash pattern differs per type, and the word is always drawn, so color is never the only cue.
 const DASH = { supports: [8, 4], contradicts: [2, 4], causes: [12, 4, 2, 4], related: [5, 5] };

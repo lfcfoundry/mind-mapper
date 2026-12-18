@@ -73,8 +73,6 @@ function workerBody() {
         }
         if (tint && d === 1) {
           g.fillStyle = tint; g.beginPath(); g.arc(x, y, 11 / S, 0, Math.PI * 2); g.fill();
-          g.fillStyle = t.onAccent; g.font = '700 ' + (12 / S) + 'px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-          g.fillText(String(BR[n] + 1), x, y + 1 / S); g.textAlign = 'start'; g.textBaseline = 'top';
         }
       }
       for (let j = 0; j < lines; j++) bars.rect(x + 16, y + 14 + j * lineH + 6, Math.max(8, (w - 32) * (j === lines - 1 && lines > 1 ? .6 : 1)), 7);
@@ -93,6 +91,7 @@ export function workerDrawSupported() {
     && typeof Path2D !== 'undefined' && typeof Path2D.prototype.roundRect === 'function';
 }
 
+// The numbers inside the round branch badges are written by the page itself (onDone gets their places), so the text looks exactly as before in every browser.
 // Builds the arrays in steps of about 3 ms (nextTask() gives the page a turn between them), then sends them to the worker.
 // onDone(bitmap) gets the finished picture; the returned object's cancel() drops it (a newer request came first).
 export function startWorkerDraw({ editor, view, size, tokens, colors, pixelWidth, pixelHeight, top, bottom, nextTask, onDone, onFail }) {
@@ -118,6 +117,8 @@ export function startWorkerDraw({ editor, view, size, tokens, colors, pixelWidth
         const o = i * 4; edges[o] = e.from.x; edges[o + 1] = e.from.y; edges[o + 2] = e.to.x; edges[o + 3] = e.to.y;
         if ((i & 255) === 255 && await turn()) return;
       }
+      const badges = []; // x, y, branch number of the round badges on top-level topics
+      for (let j = 0; j < nodeList.length; j += 1) { const n = nodeList[j]; if (n.depth === 1 && branch[j] >= 0 && n.x >= top.x - 20 && n.x <= bottom.x + 20 && n.y >= top.y - 20 && n.y <= bottom.y + 20) badges.push(n.x, n.y, branch[j] + 1); }
       const links = []; // from index, to index, type index
       for (let i = 0; i < linkList.length; i += 1) {
         const l = linkList[i], a = index.get(l.from), b = index.get(l.to);
@@ -129,7 +130,7 @@ export function startWorkerDraw({ editor, view, size, tokens, colors, pixelWidth
         worker = new Worker(URL.createObjectURL(new Blob(['(' + workerBody.toString() + ')()'], { type: 'text/javascript' })));
       }
       const w = worker;
-      w.onmessage = (ev) => { if (job.cancelled) { ev.data.close?.(); return; } onDone(ev.data); };
+      w.onmessage = (ev) => { if (job.cancelled) { ev.data.close?.(); return; } onDone(ev.data, badges); };
       w.onerror = () => { if (!job.cancelled) onFail?.(); };
       const linkArray = new Int32Array(links);
       w.postMessage({
