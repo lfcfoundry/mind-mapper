@@ -82,6 +82,7 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
   if (!colors) context.stroke();
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
   drawLinks(context, editor, view, tokens, top, bottom);
+  const greek = view.scale < .2, bars = greek ? new Path2D() : null;
   context.font = FONT; context.textBaseline = 'top';
   for (const node of Object.values(editor.layout.nodesById)) {
     if (node.x + node.width < top.x || node.y + node.height < top.y || node.x > bottom.x || node.y > bottom.y) continue;
@@ -110,14 +111,18 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
       context.textAlign = 'start'; context.textBaseline = 'top'; context.font = FONT;
     }
     const kind = editor.kindOf(node.id);
-    if (kind !== 'idea') { // kind word in a small chip on the top edge, so the kind is text, not color
+    if (kind !== 'idea' && view.scale >= .35) { // kind word in a small chip on the top edge, so the kind is text, not color
       const fs = 10 / view.scale; context.font = `700 ${fs}px system-ui, sans-serif`; context.textBaseline = 'middle';
       const w = context.measureText(TAG[kind]).width + 10 / view.scale, x0 = node.x + node.width - w - 8 / view.scale, y0 = node.y - 7 / view.scale;
       context.fillStyle = tokens.surface; context.fillRect(x0, y0, w, 14 / view.scale); context.strokeStyle = tokens.border; context.lineWidth = 1 / view.scale; context.strokeRect(x0, y0, w, 14 / view.scale);
       context.fillStyle = tokens.ink; context.textAlign = 'center'; context.fillText(TAG[kind], x0 + w / 2, y0 + 7 / view.scale); context.textAlign = 'start'; context.textBaseline = 'top'; context.font = FONT;
     }
     context.fillStyle = tokens.ink;
-    editor.measurement(node.id).lines.forEach((line, index) => context.fillText(line, node.x + 16, node.y + 14 + index * LINE_HEIGHT));
+    if (greek) { // far out, 16px text is under 3px tall and unreadable: draw each line as a thin bar (cheap) instead of shaping the words
+      const ls = editor.measurement(node.id).lines, bar = 7; // all bars go into one path and are filled once after the loop
+      for (let i = 0; i < ls.length; i++) bars.rect(node.x + 16, node.y + 14 + i * LINE_HEIGHT + 6, Math.max(8, (node.width - 32) * (i === ls.length - 1 && ls.length > 1 ? .6 : 1)), bar);
+    } else editor.measurement(node.id).lines.forEach((line, index) => context.fillText(line, node.x + 16, node.y + 14 + index * LINE_HEIGHT));
     if (progress !== undefined) context.restore();
   }
+  if (greek) { context.fillStyle = tokens.border; context.fill(bars); }
 }
