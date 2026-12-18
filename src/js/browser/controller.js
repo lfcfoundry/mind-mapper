@@ -2,18 +2,24 @@ import { createCommandHistory } from '../commands/history.js';
 import { layoutValidatedDocument, prepareLayoutTree } from '../layout/layout.js';
 import { measureLabel } from './measurement.js';
 import { fold, ITEM_KINDS, LINK_TYPES } from '../model/v2.js';
-export function hierarchy(document) {
-  const children = new Map(document.document.nodes.map((node) => [node.id, []]));
-  for (const node of document.document.nodes) if (node.parentId !== null) children.get(node.parentId).push(node);
-  for (const list of children.values()) list.sort((a, b) => a.order - b.order);
-  const result = [], stack = [{ node: document.document.nodes.find((n) => n.id === document.document.rootId), depth: 0 }];
+// Outline order. A generator so a big map can build it in slices: it pauses (yield) when due() says the slice is used up; hierarchy() runs it to the end at once.
+function* hierarchySteps(document, due) {
+  const nodes = document.document.nodes, children = new Map();
+  for (let i = 0; i < nodes.length; i += 1) { children.set(nodes[i].id, []); if ((i & 4095) === 4095 && due()) yield; }
+  for (let i = 0; i < nodes.length; i += 1) { const node = nodes[i]; if (node.parentId !== null) children.get(node.parentId).push(node); if ((i & 4095) === 4095 && due()) yield; }
+  let n = 0;
+  for (const list of children.values()) { if (list.length > 1) list.sort((a, b) => a.order - b.order); if ((++n & 4095) === 0 && due()) yield; }
+  const result = [], stack = [{ node: nodes.find((x) => x.id === document.document.rootId), depth: 0 }];
   while (stack.length) {
     const item = stack.pop(); result.push(item);
     const list = children.get(item.node.id);
     for (let i = list.length - 1; i >= 0; i -= 1) stack.push({ node: list[i], depth: item.depth + 1 });
+    if ((result.length & 4095) === 0 && due()) yield;
   }
   return result;
 }
+export function hierarchy(document) { return hierarchySteps(document, () => false).next().value; }
+export function hierarchyStepper(document, due) { return hierarchySteps(document, due); }
 // Explicit paging stays possible; application selection updates reveal the selected item.
 export function outlinePage(ordered, selectedId, page, pageSize, followSelection = false) {
   const index = ordered.findIndex(({ node }) => node.id === selectedId);

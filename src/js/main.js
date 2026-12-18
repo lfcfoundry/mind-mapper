@@ -1,5 +1,5 @@
 import { newMapV2, project } from './model/v2.js';
-import { createEditor, hierarchy, outlinePage } from './browser/controller.js';
+import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
 import { FONT, measureLabel } from './browser/measurement.js';
 import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, writeAutosave, writeAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
@@ -24,7 +24,7 @@ function nextId() { let id; do id = `node-${++sequence}`; while (usedIds.has(id)
 let widths = new Map();
 function measureCached(text) { let w = widths.get(text); if (w === undefined) { if (widths.size > 50000) widths = new Map(); w = measureContext.measureText(text).width; widths.set(text, w); } return w; }
 // Big files: measure labels in short steps (about 4 ms each) so the page stays responsive; the editor then finds every width ready.
-let premeasured = null, premeasuredFor = null, precomputedLayout = null;
+let premeasured = null, premeasuredFor = null, precomputedLayout = null, orderedPre = null;
 async function premeasure(doc) {
   premeasured = null; premeasuredFor = null; precomputedLayout = null; const nodes = doc.document.nodes; if (nodes.length < 400) return;
   const sizes = new Map(); let start = performance.now();
@@ -79,7 +79,7 @@ taskChannel.port1.onmessage = () => { taskWaiting.shift()?.(); };
 const nextTask = () => new Promise((r) => { taskWaiting.push(r); taskChannel.port2.postMessage(0); });
 function replaceMap(loaded, message, built) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
-  editor = built || makeEditor(loaded); premeasured = null; premeasuredFor = null; precomputedLayout = null; page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
+  editor = built || makeEditor(loaded); if (orderedPre && orderedPre.editor === editor && orderedPre.generation === editor.generation) { ordered_cache = orderedPre.list; orderedGeneration = orderedPre.generation; orderedEditor = editor; } orderedPre = null; premeasured = null; premeasuredFor = null; precomputedLayout = null; page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
   const revisionNow = documentRevision;
   const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
   const saveNow = async () => {
@@ -117,7 +117,11 @@ $('file').onchange = async () => {
     if (token !== openToken) return;
     if (documentRevision !== revision && !unsavedOk()) { announce('Open cancelled. Your current map is unchanged.'); return; }
     // Big maps: build the editor (layout) in its own task, then save and draw in the next, so no one block holds the page for the whole open.
-    let built = null; if (loaded.document.document.nodes.length >= 2000) { await nextTask(); if (token !== openToken) return; built = makeEditor(loaded); await nextTask(); if (token !== openToken) return; }
+    let built = null; if (loaded.document.document.nodes.length >= 2000) { await nextTask(); if (token !== openToken) return; built = makeEditor(loaded); await nextTask(); if (token !== openToken) return;
+      // The outline order of a big map is built here in short slices, so the first update after the open does not build it in one block.
+      let t = 0; const steps = hierarchyStepper(built.document, () => performance.now() - t > 4); let r;
+      do { t = performance.now(); r = steps.next(); if (!r.done) { await nextTask(); if (token !== openToken) return; } } while (!r.done);
+      orderedPre = { editor: built, generation: built.generation, list: r.value }; }
     replaceMap(loaded, loaded.converted ? `Opened ${file.name}. Converted from the older file version; saving writes the new version.` : `Opened ${file.name}.`, built);
   } catch (error) {
     if (token !== openToken) return;

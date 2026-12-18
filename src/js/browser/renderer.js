@@ -26,13 +26,16 @@ function edgePoint(node, tx, ty) {
   const k = Math.min(dx === 0 ? Infinity : (node.width / 2) / Math.abs(dx), dy === 0 ? Infinity : (node.height / 2) / Math.abs(dy));
   EDGE[0] = cx + dx * k; EDGE[1] = cy + dy * k;
 }
-function drawLinks(context, editor, view, tokens, top, bottom, focusId) {
+// A generator so thousands of typed links can be collected and stroked over several tasks (pauses when sliceDue() says so).
+function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sliceDue) {
   const links = editor.crossLinks; if (!links.length) return;
   const nodes = editor.layout.nodesById, k = 1 / view.scale, words = view.scale >= .35;
   context.save(); context.lineWidth = 1.5 * k; context.strokeStyle = tokens.ink; context.fillStyle = tokens.ink;
   context.font = `${11 * k}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle';
   const groups = { supports: [], contradicts: [], causes: [], related: [] }, heads = [], plates = [];
+  let linkCount = 0;
   for (const l of links) {
+    if ((++linkCount & 1023) === 0 && sliceDue()) yield;
     if (focusId && l.from !== focusId && l.to !== focusId) continue; // Focus mode: only links of the chosen topic are drawn
     const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
     if (Math.max(a.x + a.width, b.x + b.width) < top.x || Math.min(a.x, b.x) > bottom.x || Math.max(a.y + a.height, b.y + b.height) < top.y || Math.min(a.y, b.y) > bottom.y) continue;
@@ -47,7 +50,10 @@ function drawLinks(context, editor, view, tokens, top, bottom, focusId) {
   for (const type of Object.keys(groups)) { // one stroke per type: thousands of links stay cheap
     const g = groups[type]; if (!g.length) continue;
     context.setLineDash(words ? DASH[type].map((d) => d * k) : []); context.beginPath(); // overview: plain thin curves; patterns, arrows and words return when you zoom in
-    for (let i = 0; i < g.length; i += 6) { context.moveTo(g[i], g[i + 1]); context.quadraticCurveTo(g[i + 2], g[i + 3], g[i + 4], g[i + 5]); }
+    for (let i = 0; i < g.length; i += 6) {
+      context.moveTo(g[i], g[i + 1]); context.quadraticCurveTo(g[i + 2], g[i + 3], g[i + 4], g[i + 5]);
+      if ((i / 6 + 1) % 1024 === 0 && sliceDue()) { context.stroke(); yield; context.beginPath(); }
+    }
     context.stroke();
   }
   context.setLineDash([]);
@@ -90,7 +96,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   if (!colors) context.stroke();
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
   const focus = options.focus || null; // Set of topic ids kept readable; every other topic shrinks to bars
-  drawLinks(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null);
+  yield* drawLinksSteps(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null, sliceDue);
   let bars = null, batch = null; // far-out boxes: one fill per surface color and one stroke per outline color, instead of two calls per topic
   context.font = FONT; context.textBaseline = 'top';
   let nodeCount = 0;

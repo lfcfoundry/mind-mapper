@@ -78,38 +78,51 @@ function checkV2(value) {
 }
 
 /** Version 2 document -> { document: v1 shape for the tree engine, sidecar: what v1 cannot hold }. */
-export function project(model) {
+function* projectSteps(model, due) {
   const d = model.document, parent = new Map(), order = new Map(), homeLink = new Map();
   const side = { items: new Map(), links: new Map(), homes: new Map(), quotes: (d.quotes ?? []).map((q) => ({ ...q })) };
-  for (const lk of d.links) if (lk.type === "contains") { parent.set(lk.to, lk.from); order.set(lk.to, lk.order); homeLink.set(lk.to, lk.id); }
-  const nodes = d.items.map((it) => {
+  const tick = (k) => (k & 4095) === 4095 && due();
+  for (let k = 0; k < d.links.length; k += 1) { const lk = d.links[k]; if (lk.type === "contains") { parent.set(lk.to, lk.from); order.set(lk.to, lk.order); homeLink.set(lk.to, lk.id); } if (tick(k)) yield; }
+  const nodes = [];
+  for (let k = 0; k < d.items.length; k += 1) {
+    const it = d.items[k];
     const extra = {}; if (it.note !== undefined) extra.note = it.note; if (it.status !== undefined) extra.status = it.status;
     side.items.set(it.id, { kind: it.kind, ...extra });
-    return { id: it.id, parentId: it.id === d.rootId ? null : (parent.get(it.id) ?? null), order: it.id === d.rootId ? 0 : (order.get(it.id) ?? 0), label: it.text };
-  });
+    nodes.push({ id: it.id, parentId: it.id === d.rootId ? null : (parent.get(it.id) ?? null), order: it.id === d.rootId ? 0 : (order.get(it.id) ?? 0), label: it.text });
+    if (tick(k)) yield;
+  }
   const relationships = [];
-  for (const lk of d.links) {
-    if (lk.type === "contains") continue;
-    side.links.set(lk.id, { type: lk.type, label: lk.label, direction: lk.direction });
-    relationships.push({ id: lk.id, sourceId: lk.from, targetId: lk.to, direction: lk.direction ?? "directed", label: lk.label ?? lk.type });
+  for (let k = 0; k < d.links.length; k += 1) {
+    const lk = d.links[k];
+    if (lk.type !== "contains") {
+      side.links.set(lk.id, { type: lk.type, label: lk.label, direction: lk.direction });
+      relationships.push({ id: lk.id, sourceId: lk.from, targetId: lk.to, direction: lk.direction ?? "directed", label: lk.label ?? lk.type });
+    }
+    if (tick(k)) yield;
   }
   for (const [child, id] of homeLink) side.homes.set(child, id);
   return { document: { format: DOCUMENT_FORMAT, schemaVersion: 1, document: { id: d.id, title: d.title, rootId: d.rootId, nodes, relationships } }, sidecar: side };
 }
+export function project(model) { return projectSteps(model, () => false).next().value; }
 
-/** Version 1 file -> version 2 model + its sidecar. Labels exactly equal to supports, contradicts or causes become that link type. */
-export function fromV1(v1) {
-  const d = v1.document, taken = new Set([d.id, ...d.nodes.map((n) => n.id), ...d.relationships.map((r) => r.id)]);
+function* fromV1Steps(v1, due) {
+  const d = v1.document, taken = new Set([d.id]);
+  const tick = (k) => (k & 4095) === 4095 && due();
+  for (let k = 0; k < d.nodes.length; k += 1) { taken.add(d.nodes[k].id); if (tick(k)) yield; }
+  for (let k = 0; k < d.relationships.length; k += 1) { taken.add(d.relationships[k].id); if (tick(k)) yield; }
   const homeId = (child) => { let id = "contains-" + child; while (taken.has(id)) id += "-"; taken.add(id); return id; };
-  const items = d.nodes.map((n) => ({ id: n.id, kind: "idea", text: n.label }));
-  const links = [];
-  for (const n of d.nodes) if (n.parentId !== null) links.push({ id: homeId(n.id), from: n.parentId, to: n.id, type: "contains", order: n.order });
-  for (const r of d.relationships) {
+  const items = [], links = [];
+  for (let k = 0; k < d.nodes.length; k += 1) { const n = d.nodes[k]; items.push({ id: n.id, kind: "idea", text: n.label }); if (tick(k)) yield; }
+  for (let k = 0; k < d.nodes.length; k += 1) { const n = d.nodes[k]; if (n.parentId !== null) links.push({ id: homeId(n.id), from: n.parentId, to: n.id, type: "contains", order: n.order }); if (tick(k)) yield; }
+  for (let k = 0; k < d.relationships.length; k += 1) {
+    const r = d.relationships[k];
     const type = TYPED_WORDS.includes(r.label) ? r.label : "related";
     links.push({ id: r.id, from: r.sourceId, to: r.targetId, type, label: r.label, direction: r.direction });
+    if (tick(k)) yield;
   }
   return { format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } };
 }
+export function fromV1(v1) { return fromV1Steps(v1, () => false).next().value; }
 
 /** Fold a (possibly edited) v1 tree document back into version 2, keeping kinds, notes, statuses and link types by id. */
 export function fold(v1, sidecar) {
@@ -169,9 +182,10 @@ export function parseAnyMapAsync(json, yieldTask) {
   await yieldTask();
   const v1 = await validateDocumentAsync(value, yieldTask); if (!v1.valid) return { ok: false, errors: v1.errors };
   await yieldTask();
-  const model = fromV1(value);
+  const run = async (gen) => { let t = performance.now(); const g = gen(() => performance.now() - t > 6); let r = g.next(); while (!r.done) { await yieldTask(); t = performance.now(); r = g.next(); } return r.value; };
+  const model = await run((due) => fromV1Steps(value, due));
   await yieldTask();
-  const { document, sidecar } = project(model);
+  const { document, sidecar } = await run((due) => projectSteps(model, due));
   return { ok: true, model, document, sidecar, converted: true };
   })();
 }

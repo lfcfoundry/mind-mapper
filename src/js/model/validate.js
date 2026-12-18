@@ -315,12 +315,14 @@ function detectUnreachable(byId, children, indexById, rootId, errors) {
   }
 }
 
-function validateRelationships(relationships, nodes, documentId, errors) {
+function* validateRelationshipsSteps(relationships, nodes, documentId, errors, due) {
   const relationshipIds = new Set();
   const entities = new Map();
   if (validId(documentId)) entities.set(documentId, "$.document.id");
+  let tick = 0;
   for (const [id, node] of nodes.byId) {
     entities.set(id, "$.document.nodes[" + nodes.indexById.get(id) + "].id");
+    if ((++tick & 4095) === 0 && due()) yield;
   }
   const duplicateKeys = new Map();
 
@@ -342,11 +344,13 @@ function validateRelationships(relationships, nodes, documentId, errors) {
     );
   }
 
-  relationships.forEach((relationship, index) => {
+  for (let index = 0; index < relationships.length; index += 1) {
+    const relationship = relationships[index];
+    if ((index & 2047) === 2047 && due()) yield;
     const path = "$.document.relationships[" + index + "]";
     if (!isRecord(relationship)) {
       addError(errors, "RELATIONSHIP_INVALID", path, "Relationship must be an object.");
-      return;
+      continue;
     }
     checkFields(relationship, RELATIONSHIP_FIELDS, path, errors);
 
@@ -410,7 +414,7 @@ function validateRelationships(relationships, nodes, documentId, errors) {
       validId(id) ? id : undefined,
       errors,
     );
-    if (!sourceValid || !targetValid || !directionValid || normalizedLabel === null) return;
+    if (!sourceValid || !targetValid || !directionValid || normalizedLabel === null) continue;
 
     if (relationship.sourceId === relationship.targetId) {
       addError(
@@ -420,7 +424,7 @@ function validateRelationships(relationships, nodes, documentId, errors) {
         "Self-links are not allowed in schema version " + SCHEMA_VERSION + ".",
         validId(id) ? id : undefined,
       );
-      return;
+      continue;
     }
 
     let sourceId = relationship.sourceId;
@@ -446,7 +450,11 @@ function validateRelationships(relationships, nodes, documentId, errors) {
     } else {
       duplicateKeys.set(duplicateKey, validId(id) ? id : path);
     }
-  });
+  }
+}
+
+function validateRelationships(relationships, nodes, documentId, errors) {
+  validateRelationshipsSteps(relationships, nodes, documentId, errors, () => false).next();
 }
 
 function validateHead(value) {
@@ -523,7 +531,9 @@ export function validateDocumentAsync(value, yieldTask) {
     let sliceStart = performance.now(), step = steps.next();
     while (!step.done) { await yieldTask(); sliceStart = performance.now(); step = steps.next(); }
     const nodes = step.value; await yieldTask();
-    validateRelationships(document.relationships, nodes, document.id, errors);
+    const rel = validateRelationshipsSteps(document.relationships, nodes, document.id, errors, () => performance.now() - sliceStart > 6);
+    sliceStart = performance.now(); let rstep = rel.next();
+    while (!rstep.done) { await yieldTask(); sliceStart = performance.now(); rstep = rel.next(); }
     return { valid: errors.length === 0, errors };
   })();
 }
