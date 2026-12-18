@@ -1,7 +1,7 @@
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
 import { FONT, measureLabel } from './browser/measurement.js';
-import { jsonCanvasSteps, canvasFileNameFor } from './export/json-canvas.js';
+import { jsonCanvasSteps, viewFromEditor, canvasFileNameFor } from './export/json-canvas.js';
 import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, writeAutosave, writeAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
@@ -142,10 +142,10 @@ $('export-canvas').onclick = async () => {
   if (exporting) return; exporting = true; const token = openToken;
   try {
     // Big maps are written in 4 ms slices so the page stays responsive; the file pieces go straight into the download.
-    let t = performance.now(); const model = editor.model, layout = editor.layout, steps = jsonCanvasSteps(model, layout, () => performance.now() - t > 4); let r;
+    let t = performance.now(); const view = viewFromEditor(editor, editor.sidecar), steps = jsonCanvasSteps(view, () => performance.now() - t > 4); let r;
     do { t = performance.now(); r = steps.next(); if (!r.done) { await nextTask(); if (token !== openToken) { announce('Export cancelled: a different map was opened.'); return; } } } while (!r.done);
     const out = r.value; if (!out.ok) { announce(out.message); return; }
-    const name = canvasFileNameFor(model.document.title); download(name, out.parts, 'application/json');
+    const name = canvasFileNameFor(view.title); download(name, out.parts, 'application/json');
     announce(`Exported ${name}: ${out.nodes} cards, ${out.edges} arrows. It keeps cards, positions and arrows; Save file keeps everything.`);
   } finally { exporting = false; }
 };

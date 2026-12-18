@@ -72,7 +72,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
   }
   if (precomputed && precomputed.result.ok) { treeCache = precomputed.tree; layout = precomputed.result.layout; generation += 1; } else relayout(); // precomputed: a big file's layout already worked out in short steps
   return {
-    get document() { return history.getDocument(); }, get model() { return fold(current, sidecar); }, get layout() { return layout; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
+    get document() { return history.getDocument(); }, get model() { return fold(current, sidecar); }, get layout() { return layout; }, get sidecar() { return sidecar; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
     get selectedId() { return selectedId; }, get editing() { return editing && { ...editing }; },
     get mode() { return mode; }, get generation() { return generation; },
     

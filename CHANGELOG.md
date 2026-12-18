@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.7.0 (2026.12.18)
-- New: File > Export Canvas saves the map as a JSON Canvas file (.canvas), the open format Obsidian and other canvas apps read. Every topic becomes a text card at its place on the map, colored by kind (claim, question, source); branches become plain lines and typed links become arrows with their words. Notes, status and quotes go into the card text. It is one-way: Save file still keeps everything.
+- New: File > Export Canvas saves the map as a JSON Canvas file (.canvas), the open format Obsidian and other canvas apps read. Every topic becomes a text card at its place on the map, colored by kind (claim, question, source); branches become plain lines and typed links become arrows with their words. Notes, status and quotes go into the card text. It is one-way: Save file still keeps everything. Written in short steps: at 10,000 topics the page's longest frozen moment is 6 to 7 ms and the export takes 22 to 29 ms; at 50,000 topics 8 to 20 ms (Firefox 8, Chromium 15, WebKitGTK 14 to 20) and 100 to 170 ms (Chromium 156, Firefox 158, WebKitGTK 2.54.5).
 
 ## 0.6.1 (2026.12.18)
 - Faster to open big maps (50,000 topics, middle of 5 paired rounds, Chromium 156, Firefox 158, WebKitGTK 2.54.5): they open 29 to 57% sooner and the longest frozen moment is 22 to 68% shorter. At 10,000 topics Chromium and WebKitGTK open 28 to 42% sooner; Firefox is within noise (-5% and +4% over 13 paired rounds).

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toJsonCanvas, canvasFileNameFor } from '../src/js/export/json-canvas.js';
+import { toJsonCanvas as exportView, viewFromModel, viewFromEditor, canvasFileNameFor } from '../src/js/export/json-canvas.js';
 
+const toJsonCanvas = (m, l) => (m && l ? exportView(viewFromModel(m, l)) : exportView({ nodes: null }));
 const model = () => ({ document: { id: 'm', title: 'Plan', rootId: 'r',
   items: [{ id: 'r', kind: 'idea', text: 'Root' }, { id: 'a', kind: 'claim', text: 'A claim', status: 'open', note: 'Why' }, { id: 's', kind: 'source', text: 'Paper' }],
   links: [{ id: 'l1', from: 'r', to: 'a', type: 'contains', order: 0 }, { id: 'l2', from: 'r', to: 's', type: 'contains', order: 1 }, { id: 'l3', from: 's', to: 'a', type: 'supports', label: 'p. 3' }, { id: 'l4', from: 'a', to: 's', type: 'related', direction: 'undirected' }],
@@ -67,7 +68,7 @@ test('every topic, branch, typed link and quote of a real map is in the export, 
   let n = 0; const editor = createEditor(r.document, (t) => t.length * 7, () => 'e' + ++n, { trustCandidate: true, trustInitial: true }, r.sidecar);
   for (const direction of ['left-to-right', 'right-to-left', 'top-to-bottom', 'bottom-to-top', 'radial']) {
   editor.setLayout(direction);
-  const out = toJsonCanvas(editor.model, editor.layout); assert.ok(out.ok);
+  const out = exportView(viewFromEditor(editor, editor.sidecar)); assert.ok(out.ok);
   const c = JSON.parse(out.text); checkSpec(c);
   const m = editor.model.document;
   assert.equal(out.skipped, 0); assert.equal(c.nodes.length, m.items.length); assert.equal(c.edges.length, m.links.length);
