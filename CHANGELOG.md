@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1 (2026.12.18)
+- Faster to open big maps (50,000 topics, middle of 5 paired rounds, Chromium 156, Firefox 158, WebKitGTK 2.54.5): they open 29 to 57% sooner and the longest frozen moment is 22 to 68% shorter. At 10,000 topics Chromium and WebKitGTK open 28 to 42% sooner; Firefox is within noise (-5% and +4% over 13 paired rounds).
+- How: the first zoomed-out picture of a big map is drawn by a background worker; the outline order, the file check, the version conversion, the typed-link drawing and the branch index are built in short steps. The saved file is unchanged. Pictures match the old drawing at 99.75 to 99.99% on big maps and 100.00% on all 15 standard pictures.
+- Still not done: the longest frozen moment at 50,000 topics is 25 to 50 ms, not yet under 8 ms.
+
 ## 0.6.0 (2026.12.18)
 - New: Focus button in the zoom bar. With it on, the selected topic, its parent, children and linked topics stay readable and every other topic shows as a bar; only the selected topic's links are drawn. Off by default.
 - New: Find a topic box above the outline. Type words and pick a match to select it and show it on the map; it looks in labels, notes and kind words (type "claim" to list claims). Enter picks the first match, Escape clears.
