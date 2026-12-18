@@ -22,20 +22,23 @@ function cardText(item, quotes) {
   return lines.join('\n').replace(/\n+$/, '');
 }
 
-/** model: version 2 map model. layout: the editor's layout ({ direction, nodesById }). Returns { ok, text, skipped } or { ok: false, message }. */
-export function toJsonCanvas(model, layout) {
+// Built in steps: the generator yields whenever shouldYield() says the short slice is used up, so a big map never holds the page.
+// Each card and arrow is written as one line of JSON; the pieces are joined by the browser's Blob, so no giant string is built here.
+function* canvasGenerator(model, layout, shouldYield) {
   const doc = model?.document, boxes = layout?.nodesById;
   if (!doc || !boxes) return { ok: false, message: 'There is no map to export.' };
   const quotes = new Map();
   for (const q of doc.quotes ?? []) { const list = quotes.get(q.sourceId) ?? []; list.push(q); quotes.set(q.sourceId, list); }
-  const nodes = [], seen = new Set(), pair = SIDES[layout.direction];
+  const pair = SIDES[layout.direction], seen = new Set(), parts = ['{\n"nodes": [\n'];
+  let count = 0;
   for (const item of doc.items) {
     const b = boxes[item.id]; if (!b) continue;
     const node = { id: item.id, type: 'text', text: cardText(item, quotes), x: Math.round(b.x), y: Math.round(b.y), width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)) };
     const color = KIND_COLOR[item.kind]; if (color) node.color = color;
-    nodes.push(node); seen.add(item.id);
+    parts.push((count ? ',\n' : '') + JSON.stringify(node)); seen.add(item.id); count += 1;
+    if (shouldYield()) yield;
   }
-  const edges = []; let skipped = 0;
+  const nodes = count; count = 0; let skipped = 0; parts.push('\n],\n"edges": [\n');
   for (const link of doc.links) {
     if (!seen.has(link.from) || !seen.has(link.to)) { skipped += 1; continue; }
     const a = boxes[link.from], b = boxes[link.to], contains = link.type === 'contains';
@@ -45,9 +48,20 @@ export function toJsonCanvas(model, layout) {
       const word = TYPE_WORD[link.type] ?? link.type; edge.label = link.label ? `${word}: ${link.label}` : word;
       if (link.direction === 'undirected') edge.toEnd = 'none';
     }
-    edges.push(edge);
+    parts.push((count ? ',\n' : '') + JSON.stringify(edge)); count += 1;
+    if (shouldYield()) yield;
   }
-  return { ok: true, text: JSON.stringify({ nodes, edges }, null, 2), skipped, nodes: nodes.length, edges: edges.length };
+  parts.push('\n]\n}\n');
+  return { ok: true, parts, text: undefined, skipped, nodes, edges: count };
+}
+
+export function jsonCanvasSteps(model, layout, shouldYield) { return canvasGenerator(model, layout, shouldYield); }
+
+/** Whole export at once (small maps and tests). Returns { ok, text, skipped, nodes, edges } or { ok: false, message }. */
+export function toJsonCanvas(model, layout) {
+  const steps = jsonCanvasSteps(model, layout, () => false); let r = steps.next();
+  while (!r.done) r = steps.next();
+  const out = r.value; return out.ok ? { ...out, text: out.parts.join(''), parts: undefined } : out;
 }
 
 export function canvasFileNameFor(title) {

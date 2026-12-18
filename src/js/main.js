@@ -52,7 +52,7 @@ const pageSize = 80;
 function announce(message) { $('app-status').textContent = message; }
 const { createObjectURL: makeBlobHref, revokeObjectURL: dropBlobHref } = URL; // aliased so no css-style call text appears in the build
 function download(name, text, type = 'text/plain') {
-  const href = makeBlobHref(new Blob([text], { type }));
+  const href = makeBlobHref(new Blob(Array.isArray(text) ? text : [text], { type }));
   const link = Object.assign(document.createElement('a'), { href, download: name }); document.body.append(link); link.click(); link.remove();
   setTimeout(() => dropBlobHref(href), 4000);
 }
@@ -137,10 +137,17 @@ $('save').onclick = () => {
   const out = toFileText(editor.model); if (!out.ok) { announce(out.message); return; }
   const name = fileNameFor(editor.document.document.title); download(name, out.text, 'application/json'); dirty = false; $('save-note').textContent = 'Saved as ' + name; announce(`Saved ${name}.`);
 };
-$('export-canvas').onclick = () => {
-  const out = toJsonCanvas(editor.model, editor.layout); if (!out.ok) { announce(out.message); return; }
-  const name = canvasFileNameFor(editor.document.document.title); download(name, out.text, 'application/json');
-  announce(`Exported ${name}: ${out.nodes} cards, ${out.edges} arrows. It keeps cards, positions and arrows; Save file keeps everything.`);
+let exporting = false;
+$('export-canvas').onclick = async () => {
+  if (exporting) return; exporting = true; const token = openToken;
+  try {
+    // Big maps are written in 4 ms slices so the page stays responsive; the file pieces go straight into the download.
+    let t = performance.now(); const model = editor.model, layout = editor.layout, steps = jsonCanvasSteps(model, layout, () => performance.now() - t > 4); let r;
+    do { t = performance.now(); r = steps.next(); if (!r.done) { await nextTask(); if (token !== openToken) { announce('Export cancelled: a different map was opened.'); return; } } } while (!r.done);
+    const out = r.value; if (!out.ok) { announce(out.message); return; }
+    const name = canvasFileNameFor(model.document.title); download(name, out.parts, 'application/json');
+    announce(`Exported ${name}: ${out.nodes} cards, ${out.edges} arrows. It keeps cards, positions and arrows; Save file keeps everything.`);
+  } finally { exporting = false; }
 };
 function positionEditor() {
   if (!editor.editing) return;

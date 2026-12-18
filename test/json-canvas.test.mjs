@@ -30,3 +30,52 @@ test('links with a missing end are skipped and counted; bad input is a plain err
   assert.equal(toJsonCanvas(null, layout()).ok, false);
 });
 test('canvas file names are safe', () => { assert.equal(canvasFileNameFor('Trip plan'), 'Trip-plan.canvas'); assert.equal(canvasFileNameFor('../x'), 'x.canvas'); assert.equal(canvasFileNameFor(''), 'mind-map.canvas'); });
+
+// ---- Coverage against the published JSON Canvas 1.0 spec (github.com/obsidianmd/jsoncanvas, spec/1.0.md) and a real editor ----
+import { createEditor } from '../src/js/browser/controller.js';
+import { parseAnyMap } from '../src/js/model/v2.js';
+const SIDE = ['top', 'right', 'bottom', 'left'], END = ['none', 'arrow'], COLORS = ['1', '2', '3', '4', '5', '6'];
+function checkSpec(c) { // field by field, as the spec lists them
+  assert.deepEqual(Object.keys(c).sort(), ['edges', 'nodes']);
+  const ids = new Set();
+  for (const n of c.nodes) {
+    assert.equal(typeof n.id, 'string'); assert.ok(!ids.has(n.id), 'unique node id'); ids.add(n.id);
+    assert.equal(n.type, 'text'); assert.equal(typeof n.text, 'string');
+    for (const k of ['x', 'y', 'width', 'height']) assert.ok(Number.isInteger(n[k]), `${k} integer`);
+    assert.ok(n.width > 0 && n.height > 0);
+    if (n.color !== undefined) assert.ok(COLORS.includes(n.color));
+    for (const k of Object.keys(n)) assert.ok(['id', 'type', 'x', 'y', 'width', 'height', 'color', 'text'].includes(k), 'no stray field ' + k);
+  }
+  const eids = new Set();
+  for (const e of c.edges) {
+    assert.ok(!eids.has(e.id), 'unique edge id'); eids.add(e.id);
+    assert.ok(ids.has(e.fromNode) && ids.has(e.toNode), 'edge ends exist');
+    assert.ok(SIDE.includes(e.fromSide) && SIDE.includes(e.toSide));
+    for (const k of ['fromEnd', 'toEnd']) if (e[k] !== undefined) assert.ok(END.includes(e[k]));
+    if (e.label !== undefined) assert.equal(typeof e.label, 'string');
+    for (const k of Object.keys(e)) assert.ok(['id', 'fromNode', 'fromSide', 'fromEnd', 'toNode', 'toSide', 'toEnd', 'color', 'label'].includes(k), 'no stray field ' + k);
+  }
+}
+const oddMap = () => JSON.stringify({ format: 'lfcfoundry.mindmap', schemaVersion: 2, document: { id: 'd', title: 'Odd', rootId: 'r',
+  items: [{ id: 'r', kind: 'idea', text: 'Root' }, { id: 'e', kind: 'idea', text: ' x ' }, { id: 'long', kind: 'claim', text: 'word '.repeat(400).trim(), note: 'n'.repeat(5000), status: 'open' },
+    { id: 'u', kind: 'source', text: '日本語 – Ünïcødé – 🙂 \u202e "quoted" \\ back' }, { id: 'q', kind: 'question', text: 'Why?\nSecond line' }],
+  links: [{ id: 'k1', from: 'r', to: 'e', type: 'contains', order: 0 }, { id: 'k2', from: 'r', to: 'long', type: 'contains', order: 1 }, { id: 'k3', from: 'r', to: 'u', type: 'contains', order: 2 }, { id: 'k4', from: 'e', to: 'q', type: 'contains', order: 0 },
+    { id: 'x1', from: 'u', to: 'long', type: 'supports', label: 'Ünï "x"' }, { id: 'x2', from: 'q', to: 'r', type: 'causes' }, { id: 'x3', from: 'long', to: 'e', type: 'contradicts' }, { id: 'x4', from: 'e', to: 'u', type: 'related', direction: 'undirected' }],
+  quotes: [{ id: 'qt', sourceId: 'u', text: '日本語\nline "two"', where: 'p. 9' }] } });
+test('every topic, branch, typed link and quote of a real map is in the export, spec-valid, and the text survives JSON', () => {
+  const r = parseAnyMap(oddMap()); assert.ok(r.ok, JSON.stringify(r.errors?.slice(0, 3)));
+  let n = 0; const editor = createEditor(r.document, (t) => t.length * 7, () => 'e' + ++n, { trustCandidate: true, trustInitial: true }, r.sidecar);
+  for (const direction of ['left-to-right', 'right-to-left', 'top-to-bottom', 'bottom-to-top', 'radial']) {
+  editor.setLayout(direction);
+  const out = toJsonCanvas(editor.model, editor.layout); assert.ok(out.ok);
+  const c = JSON.parse(out.text); checkSpec(c);
+  const m = editor.model.document;
+  assert.equal(out.skipped, 0); assert.equal(c.nodes.length, m.items.length); assert.equal(c.edges.length, m.links.length);
+  for (const item of m.items) { const node = c.nodes.find((x) => x.id === item.id); assert.ok(node, 'card for ' + item.id); assert.ok(node.text.startsWith(item.text), 'words of ' + item.id); }
+  for (const link of m.links) { const e = c.edges.find((x) => x.id === link.id); assert.ok(e && e.fromNode === link.from && e.toNode === link.to, 'arrow for ' + link.id); }
+  assert.ok(c.nodes.find((x) => x.id === 'u').text.includes('> 日本語\n> line "two"\n> (p. 9)'));
+  assert.equal(c.nodes.find((x) => x.id === 'long').text.length >= 400 * 5 + 5000, true);
+  assert.equal(c.edges.find((x) => x.id === 'x1').label, 'supports: Ünï "x"');
+  assert.equal(JSON.stringify(c.nodes.find((x) => x.id === 'u').text), JSON.stringify(JSON.parse(out.text).nodes.find((x) => x.id === 'u').text));
+  }
+});
