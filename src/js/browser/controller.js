@@ -1,7 +1,7 @@
 import { createCommandHistory } from '../commands/history.js';
 import { layoutValidatedDocument, prepareLayoutTree } from '../layout/layout.js';
 import { measureLabel } from './measurement.js';
-import { fold } from '../model/v2.js';
+import { fold, ITEM_KINDS, LINK_TYPES } from '../model/v2.js';
 export function hierarchy(document) {
   const children = new Map(document.document.nodes.map((node) => [node.id, []]));
   for (const node of document.document.nodes) if (node.parentId !== null) children.get(node.parentId).push(node);
@@ -20,7 +20,13 @@ export function outlinePage(ordered, selectedId, page, pageSize, followSelection
   const requested = followSelection && index >= 0 ? Math.floor(index / pageSize) : page;
   return Math.max(0, Math.min(requested, Math.ceil(ordered.length / pageSize) - 1));
 }
-export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map() }) {
+export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map(), quotes: [] }) {
+  sidecar.quotes ??= [];
+  // One undo order for tree edits (kept in the command history) and studio edits (kind, note, status, quotes), which only touch the sidecar.
+  const order = [], redoOrder = [];
+  const snap = () => ({ items: new Map([...sidecar.items].map(([k, v]) => [k, { ...v }])), links: new Map([...sidecar.links].map(([k, v]) => [k, { ...v }])), quotes: sidecar.quotes.map((q) => ({ ...q })) });
+  const restore = (z) => { sidecar.items = z.items; sidecar.links = z.links; sidecar.quotes = z.quotes; };
+  const nextEditId = (prefix) => { let id; do id = idFactory(prefix); while (current.document.nodes.some((n) => n.id === id) || current.document.relationships.some((r) => r.id === id) || sidecar.quotes.some((q) => q.id === id)); return id; };
   const history = createCommandHistory(document, { idFactory, ...historyOptions });
   let current = history.getDocument(), selectedId = current.document.rootId, editing = null, mode = 'left-to-right';
   let layout, generation = 0;
@@ -40,6 +46,14 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(' '));
     layout = result.layout; generation += 1;
   }
+  let metaVersion = 0;
+  function track(result) { if (result.ok && result.changed) { order.push({ t: 'tree' }); redoOrder.length = 0; } return result; }
+  function meta(mutate) { const before = snap(); mutate(); order.push({ t: 'meta', before }); redoOrder.length = 0; metaVersion += 1; return { ok: true, changed: true }; }
+  function setField(id, field, text, max) {
+    if (!current.document.nodes.some((n) => n.id === id)) return { ok: false, error: { message: 'That topic does not exist.' } };
+    if (typeof text !== 'string' || [...text].length > max) return { ok: false, error: { message: field + ' is too long.' } };
+    return meta(() => { const cur = { ...(sidecar.items.get(id) ?? { kind: 'idea' }) }; if (text.trim() === '') delete cur[field]; else cur[field] = text; sidecar.items.set(id, cur); });
+  }
   function accept(result, structural = true) {
     if (result.ok && result.changed) {
       current = result.document;
@@ -53,7 +67,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     get document() { return history.getDocument(); }, get model() { return fold(current, sidecar); }, get layout() { return layout; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
     get selectedId() { return selectedId; }, get editing() { return editing && { ...editing }; },
     get mode() { return mode; }, get generation() { return generation; },
-    get canUndo() { return history.canUndo; }, get canRedo() { return history.canRedo; },
+    
     measurement(id) { return measurements.get(id); },
     select(id) { selectedId = current.document.nodes.some((n) => n.id === id) ? id : null; },
     setLayout(value) {
@@ -67,24 +81,60 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     },
     commitEdit(label) {
       if (!editing) return { ok: false, error: { message: 'No label is being edited.' } };
-      const result = accept(history.execute({ type: 'node.rename', nodeId: editing.id, label }), false);
+      const result = track(accept(history.execute({ type: 'node.rename', nodeId: editing.id, label }), false));
       if (result.ok) editing = null;
       return result;
     },
     cancelEdit() { editing = null; },
     addChild() {
       if (!selectedId) return { ok: false, error: { message: 'Select a parent node first.' } };
-      const result = accept(history.execute({ type: 'node.addChild', parentId: selectedId, label: 'New idea' }));
+      const result = track(accept(history.execute({ type: 'node.addChild', parentId: selectedId, label: 'New idea' })));
       if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
       return result;
     },
     deleteSelected() {
       const node = current.document.nodes.find((n) => n.id === selectedId);
-      const result = accept(history.execute({ type: 'node.deleteSubtree', nodeId: selectedId }));
+      const result = track(accept(history.execute({ type: 'node.deleteSubtree', nodeId: selectedId })));
       if (result.ok) selectedId = node.parentId;
       return result;
     },
-    undo() { return accept(history.undo()); }, redo() { return accept(history.redo()); },
+    get canUndo() { return order.length > 0; }, get canRedo() { return redoOrder.length > 0; },
+    undo() {
+      const top = order.pop(); if (!top) return { ok: true, changed: false, document: history.getDocument() };
+      redoOrder.push(top);
+      if (top.t === 'tree') return accept(history.undo());
+      top.after = snap(); restore(top.before); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
+    },
+    redo() {
+      const top = redoOrder.pop(); if (!top) return { ok: true, changed: false, document: history.getDocument() };
+      order.push(top);
+      if (top.t === 'tree') return accept(history.redo());
+      restore(top.after); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
+    },
+    get studioVersion() { return generation * 100000 + metaVersion; },
+    // Studio edits (kinds, notes, statuses, quotes, typed links). Each returns { ok, ... } and is one undo step.
+    setKind(id, kind) {
+      if (!ITEM_KINDS.includes(kind)) return { ok: false, error: { message: 'Kind must be idea, claim, question or source.' } };
+      if (!current.document.nodes.some((n) => n.id === id)) return { ok: false, error: { message: 'That topic does not exist.' } };
+      if (kind !== 'source' && sidecar.quotes.some((q) => q.sourceId === id)) return { ok: false, error: { message: 'This source has quotes; remove them before changing its kind.' } };
+      return meta(() => { const cur = sidecar.items.get(id) ?? { kind: 'idea' }; sidecar.items.set(id, { ...cur, kind }); });
+    },
+    setNote(id, text) { return setField(id, 'note', text, 10000); },
+    setStatus(id, text) { return setField(id, 'status', text, 64); },
+    addQuote(sourceId, text, where) {
+      if ((sidecar.items.get(sourceId)?.kind) !== 'source') return { ok: false, error: { message: 'Quotes can only be added to a source.' } };
+      if (typeof text !== 'string' || !text.trim() || [...text].length > 10000) return { ok: false, error: { message: 'Type the quote text first.' } };
+      const q = { id: nextEditId('quote'), sourceId, text }; if (where && where.trim()) q.where = where.trim().slice(0, 64);
+      const r = meta(() => { sidecar.quotes.push(q); }); return r.ok ? { ...r, id: q.id } : r;
+    },
+    removeQuote(id) { if (!sidecar.quotes.some((q) => q.id === id)) return { ok: false, error: { message: 'That quote does not exist.' } }; return meta(() => { sidecar.quotes = sidecar.quotes.filter((q) => q.id !== id); }); },
+    addLink(from, to, type, label) {
+      if (!LINK_TYPES.includes(type) || type === 'contains') return { ok: false, error: { message: 'Link type must be related, supports, contradicts or causes.' } };
+      const id = nextEditId('link'); const before = sidecar.links.get(id); sidecar.links.set(id, { type, label: label || type, direction: type === 'related' ? 'undirected' : 'directed' });
+      const result = track(accept(history.execute({ type: 'relationship.add', id, sourceId: from, targetId: to, direction: type === 'related' ? 'undirected' : 'directed', label: label || type }), false));
+      if (!result.ok) { sidecar.links.delete(id); return result; } return { ...result, id };
+    },
+    removeLink(id) { const result = track(accept(history.execute({ type: 'relationship.remove', relationshipId: id }), false)); return result; },
     navigate(key) {
       const ordered = hierarchy(current), index = ordered.findIndex(({ node }) => node.id === selectedId);
       const item = ordered[index];
