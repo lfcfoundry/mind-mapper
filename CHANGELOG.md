@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.6.0 (in progress)
+## 0.6.0 (2026.12.18)
+- New: Focus button in the zoom bar. With it on, the selected topic, its parent, children and linked topics stay readable and every other topic shows as a bar; only the selected topic's links are drawn. Off by default.
 - New: Find a topic box above the outline. Type words and pick a match to select it and show it on the map; it looks in labels, notes and kind words (type "claim" to list claims). Enter picks the first match, Escape clears.
 - New: "Around this topic" in Topic details lists the selected topic's parent, children and linked topics as buttons; pressing one selects it and shows it on the map.
-- Faster far out: when zoomed out below 20%, topic words (too small to read) are drawn as thin bars, and kind tags hide below 35% zoom like link words do. Zoomed in, nothing changes.
+- Faster far out: when zoomed out below 20%, topic words (too small to read) are drawn as thin bars, and kind tags hide below 35% zoom like link words do. Zoomed in, nothing changes. Maps open 17 to 49% sooner when zoomed out in Chromium 156, Firefox 158 and WebKitGTK 2.54.5 (10,000 and 50,000 topics).
 - The side panel has one more section, so every screen's side panel looks different; the Claims, Sources and Open questions screens are unchanged.
 
 ## 0.5.0 (2026.12.18)
