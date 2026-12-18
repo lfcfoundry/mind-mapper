@@ -2,6 +2,7 @@
 
 ## 0.6.0 (in progress)
 - New: Find a topic box above the outline. Type words and pick a match to select it and show it on the map; it looks in labels, notes and kind words (type "claim" to list claims). Enter picks the first match, Escape clears.
+- New: "Around this topic" in Topic details lists the selected topic's parent, children and linked topics as buttons; pressing one selects it and shows it on the map.
 - The side panel has one more section, so every screen's side panel looks different; the Claims, Sources and Open questions screens are unchanged.
 
 ## 0.5.0 (2026.12.18)

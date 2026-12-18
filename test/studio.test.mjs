@@ -51,3 +51,9 @@ test('search finds label, note and kind words, label matches first, every word m
   assert.deepEqual(names('zzz'), []); assert.deepEqual(searchTopics(e, '   ').hits, []);
   assert.equal(searchTopics(e, 'o', 2).total > 2, true);
 });
+import { neighborsOf } from '../src/js/browser/studio.js';
+test('neighbors: parent, children and the far end of typed links', () => {
+  const e = make(); e.addLink('i1', 'c1', 'supports');
+  const r = neighborsOf(e, 'r'); assert.equal(r.parent, null); assert.deepEqual(r.children, ['c1', 'c2', 'q1', 'q2', 's1', 'i1']);
+  const c = neighborsOf(e, 'c1'); assert.equal(c.parent, 'r'); assert.deepEqual(c.linked, [{ id: 'i1', type: 'supports', outgoing: false }]);
+});

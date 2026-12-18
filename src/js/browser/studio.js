@@ -42,6 +42,14 @@ export function studioIndex(editor) {
   };
 }
 
+/** The topics one step away from a topic: its parent, its children and the far end of each typed link. Pure of the DOM. */
+export function neighborsOf(editor, id) {
+  let parent = null; const children = [];
+  for (const e of editor.layout.structuralEdges) { if (e.childId === id) parent = e.parentId; else if (e.parentId === id) children.push(e.childId); }
+  const linked = editor.crossLinks.filter((l) => l.from === id || l.to === id).map((l) => ({ id: l.from === id ? l.to : l.from, type: l.type, outgoing: l.from === id }));
+  return { parent, children, linked };
+}
+
 /** Find topics: every word typed must appear in the topic's label, its note or its kind word. Label matches come first, then note matches. Pure of the DOM. */
 export function searchTopics(editor, query, limit = 30) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return { hits: [], total: 0 };
@@ -96,12 +104,18 @@ export function createStudio(ctx) {
       const other = l.from === id ? l.to : l.from, dir = l.from === id ? '→' : '←';
       return h('li', {}, h('span', { text: `${LINK_WORD[l.type]} ${dir} ${labelOf(editor, other)}` }), h('button', { type: 'button', class: 'mini', text: 'Remove', 'aria-label': `Remove link ${LINK_WORD[l.type]} ${labelOf(editor, other)}`, onclick: () => { run(editor.removeLink(l.id), 'Link removed.'); renderDetails(true); } }));
     }));
+    const nb = neighborsOf(editor, id), goto = (to, text) => h('li', {}, h('button', { type: 'button', class: 'mini', text, onclick: () => { editor.select(to); showMap(); } }));
+    const around = h('div', { class: 'around' }, h('p', { class: 'muted', text: 'Around this topic' }), h('ul', { class: 'link-list', 'aria-label': 'Topics one step from the selected topic' },
+      nb.parent ? goto(nb.parent, `Parent: ${labelOf(editor, nb.parent)}`) : null,
+      ...nb.children.slice(0, 12).map((c) => goto(c, `Child: ${labelOf(editor, c)}`)), nb.children.length > 12 ? h('li', { class: 'muted', text: `and ${nb.children.length - 12} more children (use the outline)` }) : null,
+      ...nb.linked.slice(0, 12).map((l) => goto(l.id, `${LINK_WORD[l.type]} ${l.outgoing ? '→' : '←'} ${labelOf(editor, l.id)}`))));
     box.replaceChildren(
       h('div', { class: 'field' }, h('label', { for: 'kind-pick', text: 'Kind' }), kind),
       h('div', { class: 'field' }, h('label', { for: 'status-input', text: 'Status' }), status),
       h('div', { class: 'field' }, h('label', { for: 'note-input', text: 'Note' }), note),
       h('div', { class: 'field' }, h('label', { for: 'link-type', text: 'Link' }), linkType, linkBtn),
       links.length ? list : h('p', { class: 'muted', text: 'No links yet.' }),
+      around,
       h('div', { class: 'field' }, h('label', { for: 'quick-add', text: 'Quick add' }), quick, quickGo));
   }
 
