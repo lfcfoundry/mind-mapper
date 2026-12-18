@@ -8,12 +8,15 @@ function box(context, mode, x, y, w, h, r) {
 }
 // Draft-only: branch index per node (root has none) so colors can follow the top-level branch.
 const branchCache = new WeakMap();
-function branchIndexes(edges) {
+function* branchIndexesSteps(edges, due) {
   if (branchCache.has(edges)) return branchCache.get(edges);
   const byNode = new Map(); let next = 0;
-  for (const edge of edges) byNode.set(edge.childId, byNode.has(edge.parentId) ? byNode.get(edge.parentId) : next++);
+  for (let i = 0; i < edges.length; i += 1) { const edge = edges[i]; byNode.set(edge.childId, byNode.has(edge.parentId) ? byNode.get(edge.parentId) : next++); if ((i & 4095) === 4095 && due()) yield; }
   branchCache.set(edges, byNode); return byNode;
 }
+export function branchIndexes(edges) { return branchIndexesSteps(edges, () => false).next().value; }
+// Fills the cache in short slices (a big map's first update then finds it ready). stepper(due) returns a generator to drive with next().
+export function branchIndexesStepper(edges, due) { return branchIndexesSteps(edges, due); }
 // Typed links (supports, contradicts, causes, related): dashed curves with the type word written next to the path, arrowed when directed.
 // The dash pattern differs per type, and the word is always drawn, so color is never the only cue.
 const DASH = { supports: [8, 4], contradicts: [2, 4], causes: [12, 4, 2, 4], related: [5, 5] };
@@ -26,13 +29,16 @@ function edgePoint(node, tx, ty) {
   const k = Math.min(dx === 0 ? Infinity : (node.width / 2) / Math.abs(dx), dy === 0 ? Infinity : (node.height / 2) / Math.abs(dy));
   EDGE[0] = cx + dx * k; EDGE[1] = cy + dy * k;
 }
-function drawLinks(context, editor, view, tokens, top, bottom, focusId) {
+// A generator so thousands of typed links can be collected and stroked over several tasks (pauses when sliceDue() says so).
+function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sliceDue) {
   const links = editor.crossLinks; if (!links.length) return;
   const nodes = editor.layout.nodesById, k = 1 / view.scale, words = view.scale >= .35;
   context.save(); context.lineWidth = 1.5 * k; context.strokeStyle = tokens.ink; context.fillStyle = tokens.ink;
   context.font = `${11 * k}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle';
   const groups = { supports: [], contradicts: [], causes: [], related: [] }, heads = [], plates = [];
+  let linkCount = 0;
   for (const l of links) {
+    if ((++linkCount & 1023) === 0 && sliceDue()) yield;
     if (focusId && l.from !== focusId && l.to !== focusId) continue; // Focus mode: only links of the chosen topic are drawn
     const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
     if (Math.max(a.x + a.width, b.x + b.width) < top.x || Math.min(a.x, b.x) > bottom.x || Math.max(a.y + a.height, b.y + b.height) < top.y || Math.min(a.y, b.y) > bottom.y) continue;
@@ -47,7 +53,10 @@ function drawLinks(context, editor, view, tokens, top, bottom, focusId) {
   for (const type of Object.keys(groups)) { // one stroke per type: thousands of links stay cheap
     const g = groups[type]; if (!g.length) continue;
     context.setLineDash(words ? DASH[type].map((d) => d * k) : []); context.beginPath(); // overview: plain thin curves; patterns, arrows and words return when you zoom in
-    for (let i = 0; i < g.length; i += 6) { context.moveTo(g[i], g[i + 1]); context.quadraticCurveTo(g[i + 2], g[i + 3], g[i + 4], g[i + 5]); }
+    for (let i = 0; i < g.length; i += 6) {
+      context.moveTo(g[i], g[i + 1]); context.quadraticCurveTo(g[i + 2], g[i + 3], g[i + 4], g[i + 5]);
+      if ((i / 6 + 1) % 1024 === 0 && sliceDue()) { context.stroke(); yield; context.beginPath(); }
+    }
     context.stroke();
   }
   context.setLineDash([]);
@@ -60,6 +69,11 @@ function drawLinks(context, editor, view, tokens, top, bottom, focusId) {
 }
 const TAG = { claim: 'CLAIM', question: 'QUESTION', source: 'SOURCE' };
 export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, options = {}) {
+  renderMapSteps(context, editor, view, size, palette, options, () => false).next(); // never asks to pause, so this draws everything at once
+}
+// Same drawing as one generator: it pauses (yield) whenever sliceDue() says the current slice is used up, so a big map can be drawn over several tasks.
+export function renderMapSteps(context, editor, view, size, palette, options, sliceDue) { return mapSteps(context, editor, view, size, palette, options, sliceDue); }
+function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   const tokens = palette, colors = options.branchColors, branchOf = colors ? branchIndexes(editor.layout.structuralEdges) : null;
   const colorFor = (id) => (branchOf && branchOf.has(id) ? colors[branchOf.get(id) % colors.length] : null);
   context.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
@@ -69,7 +83,9 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
   context.translate(view.x, view.y); context.scale(view.scale, view.scale);
   context.lineWidth = 1.5 / view.scale; context.strokeStyle = tokens.connector;
   if (!colors) context.beginPath();
+  let edgeCount = 0;
   for (const edge of editor.layout.structuralEdges) {
+    if ((++edgeCount & 1023) === 0 && sliceDue()) { if (!colors) { context.stroke(); context.beginPath(); } yield; }
     if (colors) { context.beginPath(); context.strokeStyle = colorFor(edge.childId); context.lineWidth = 2.5 / view.scale; }
     const a = edge.from, b = edge.to, dx = b.x - a.x, dy = b.y - a.y;
     context.moveTo(a.x, a.y);
@@ -83,23 +99,36 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
   if (!colors) context.stroke();
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
   const focus = options.focus || null; // Set of topic ids kept readable; every other topic shrinks to bars
-  drawLinks(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null);
-  let bars = null;
+  yield* drawLinksSteps(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null, sliceDue);
+  let bars = null, batch = null; // far-out boxes: one fill per surface color and one stroke per outline color, instead of two calls per topic
   context.font = FONT; context.textBaseline = 'top';
+  let nodeCount = 0;
+  const flushBatch = () => { // draws and empties what the far-out boxes and bars have collected so far
+    if (batch) { context.setLineDash([]); for (const [color, path] of batch.fills) { context.fillStyle = color; context.fill(path); } for (const st of batch.strokes.values()) { context.strokeStyle = st.color; context.lineWidth = st.width; context.stroke(st.path); } batch = null; }
+    if (bars) { context.fillStyle = tokens.border; context.fill(bars); bars = null; }
+  };
   for (const node of Object.values(editor.layout.nodesById)) {
+    if ((++nodeCount & 1023) === 0 && sliceDue()) { flushBatch(); yield; }
     if (node.x + node.width < top.x || node.y + node.height < top.y || node.x > bottom.x || node.y > bottom.y) continue;
     const selected = node.id === editor.selectedId, editing = node.id === editor.editing?.id, greek = view.scale < .2 || (focus !== null && !focus.has(node.id));
     if (greek && !bars) bars = new Path2D();
     const progress = options.enter && options.enter.get(node.id);
     if (progress !== undefined) { context.save(); const cx = node.x + node.width / 2, cy = node.y + node.height / 2, k = .9 + .1 * progress; context.globalAlpha = progress; context.translate(cx, cy); context.scale(k, k); context.translate(-cx, -cy); }
+    const radius = Math.min(8, node.height / 2), tint = colorFor(node.id);
+    if (greek && progress === undefined && !selected && !editing && !(tint && node.depth === 1) && typeof Path2D.prototype.roundRect === 'function') {
+      if (!batch) batch = { fills: new Map(), strokes: new Map() };
+      const fillColor = node.depth === 0 ? tokens.rootSurface : tokens.surface, strokeColor = tint || tokens.border, lw = (node.depth === 0 ? 2 : tint ? 2 : 1) / view.scale;
+      let f = batch.fills.get(fillColor); if (!f) batch.fills.set(fillColor, f = new Path2D());
+      const key = strokeColor + '|' + lw; let st = batch.strokes.get(key); if (!st) batch.strokes.set(key, st = { color: strokeColor, width: lw, path: new Path2D() });
+      f.roundRect(node.x, node.y, node.width, node.height, radius); st.path.roundRect(node.x, node.y, node.width, node.height, radius);
+    } else {
     context.fillStyle = node.depth === 0 ? tokens.rootSurface : tokens.surface;
-    const radius = Math.min(8, node.height / 2);
     box(context, 'fill', node.x, node.y, node.width, node.height, radius);
     context.setLineDash([]);
-    const tint = colorFor(node.id);
     context.strokeStyle = tint || tokens.border;
     context.lineWidth = (node.depth === 0 ? 2 : tint ? 2 : 1) / view.scale;
     box(context, 'stroke', node.x, node.y, node.width, node.height, radius);
+    }
     if (selected || editing) {
       const inset = Math.min(4 / view.scale, node.width / 4, node.height / 4);
       context.strokeStyle = tokens.accent;
@@ -127,5 +156,5 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
     } else editor.measurement(node.id).lines.forEach((line, index) => context.fillText(line, node.x + 16, node.y + 14 + index * LINE_HEIGHT));
     if (progress !== undefined) context.restore();
   }
-  if (bars) { context.fillStyle = tokens.border; context.fill(bars); }
+  flushBatch();
 }

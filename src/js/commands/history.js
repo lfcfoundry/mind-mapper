@@ -11,7 +11,8 @@ function publicSuccess(document, changed) {
 
 /** Create a synchronous, in-memory command history around an immutable v1 document. */
 export function createCommandHistory(initialDocument, options = {}) {
-  const validation = validateDocument(initialDocument);
+  // trustInitial: the caller just validated this document (a file that was just opened), so it is not checked a second time.
+  const validation = options.trustInitial === true ? { valid: true } : validateDocument(initialDocument);
   if (!validation.valid) {
     throw new TypeError("Cannot create command history around an invalid document: " + validation.errors[0].code);
   }

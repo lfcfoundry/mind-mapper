@@ -2,18 +2,24 @@ import { createCommandHistory } from '../commands/history.js';
 import { layoutValidatedDocument, prepareLayoutTree } from '../layout/layout.js';
 import { measureLabel } from './measurement.js';
 import { fold, ITEM_KINDS, LINK_TYPES } from '../model/v2.js';
-export function hierarchy(document) {
-  const children = new Map(document.document.nodes.map((node) => [node.id, []]));
-  for (const node of document.document.nodes) if (node.parentId !== null) children.get(node.parentId).push(node);
-  for (const list of children.values()) list.sort((a, b) => a.order - b.order);
-  const result = [], stack = [{ node: document.document.nodes.find((n) => n.id === document.document.rootId), depth: 0 }];
+// Outline order. A generator so a big map can build it in slices: it pauses (yield) when due() says the slice is used up; hierarchy() runs it to the end at once.
+function* hierarchySteps(document, due) {
+  const nodes = document.document.nodes, children = new Map();
+  for (let i = 0; i < nodes.length; i += 1) { children.set(nodes[i].id, []); if ((i & 4095) === 4095 && due()) yield; }
+  for (let i = 0; i < nodes.length; i += 1) { const node = nodes[i]; if (node.parentId !== null) children.get(node.parentId).push(node); if ((i & 4095) === 4095 && due()) yield; }
+  let n = 0;
+  for (const list of children.values()) { if (list.length > 1) list.sort((a, b) => a.order - b.order); if ((++n & 4095) === 0 && due()) yield; }
+  const result = [], stack = [{ node: nodes.find((x) => x.id === document.document.rootId), depth: 0 }];
   while (stack.length) {
     const item = stack.pop(); result.push(item);
     const list = children.get(item.node.id);
     for (let i = list.length - 1; i >= 0; i -= 1) stack.push({ node: list[i], depth: item.depth + 1 });
+    if ((result.length & 4095) === 0 && due()) yield;
   }
   return result;
 }
+export function hierarchy(document) { return hierarchySteps(document, () => false).next().value; }
+export function hierarchyStepper(document, due) { return hierarchySteps(document, due); }
 // Explicit paging stays possible; application selection updates reveal the selected item.
 export function outlinePage(ordered, selectedId, page, pageSize, followSelection = false) {
   const index = ordered.findIndex(({ node }) => node.id === selectedId);
@@ -21,7 +27,7 @@ export function outlinePage(ordered, selectedId, page, pageSize, followSelection
   return Math.max(0, Math.min(requested, Math.ceil(ordered.length / pageSize) - 1));
 }
 const TYPED_LABEL = new Set(['supports', 'contradicts', 'causes']);
-export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map(), quotes: [] }) {
+export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map(), quotes: [] }, premeasured = null, precomputed = null) {
   sidecar.quotes ??= [];
   // One undo order for tree edits (kept in the command history) and studio edits (kind, note, status, quotes), which only touch the sidecar.
   const order = [], redoOrder = [];
@@ -31,7 +37,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
   const history = createCommandHistory(document, { idFactory, ...historyOptions });
   let current = history.getDocument(), selectedId = current.document.rootId, editing = null, mode = 'left-to-right';
   let layout, generation = 0;
-  const measurements = new Map();
+  const measurements = premeasured || new Map(); // premeasured: label sizes a big file's open already worked out in short steps
   let treeCache = null; // tree shape is reused for renames and layout switches; any structural change drops it
   function relayout(structural = true) {
     if (structural || !treeCache) treeCache = prepareLayoutTree(current);
@@ -64,9 +70,9 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     }
     return result;
   }
-  relayout();
+  if (precomputed && precomputed.result.ok) { treeCache = precomputed.tree; layout = precomputed.result.layout; generation += 1; } else relayout(); // precomputed: a big file's layout already worked out in short steps
   return {
-    get document() { return history.getDocument(); }, get model() { return fold(current, sidecar); }, get layout() { return layout; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
+    get document() { return history.getDocument(); }, get model() { return fold(current, sidecar); }, get layout() { return layout; }, get sidecar() { return sidecar; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
     get selectedId() { return selectedId; }, get editing() { return editing && { ...editing }; },
     get mode() { return mode; }, get generation() { return generation; },
     
@@ -92,6 +98,20 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       if (!selectedId) return { ok: false, error: { message: 'Select a parent node first.' } };
       const result = track(accept(history.execute({ type: 'node.addChild', parentId: selectedId, label: 'New idea' }), true, true));
       if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
+      return result;
+    },
+    addSibling() { // a new topic right after the selected one; the center topic has no neighbors, so it gets a child instead
+      if (!selectedId) return { ok: false, error: { message: 'Select a topic first.' } };
+      const node = current.document.nodes.find((n) => n.id === selectedId);
+      if (!node || node.parentId === null || node.parentId === undefined) return this.addChild();
+      const index = current.document.nodes.filter((n) => n.parentId === node.parentId && n.order < node.order).length + 1;
+      const result = track(accept(history.execute({ type: 'node.addChild', parentId: node.parentId, index, label: 'New idea' }), true, true));
+      if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
+      return result;
+    },
+    moveTopic(nodeId, parentId, index) { // one Undo step; used by drag to move and the Alt+arrow keys
+      const result = track(accept(history.execute({ type: 'node.reparent', nodeId, parentId, index }), true, true));
+      if (result.ok) selectedId = nodeId;
       return result;
     },
     deleteSelected() {

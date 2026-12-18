@@ -54,20 +54,24 @@ function parseOptions(type, options) {
   return { options: resolved, errors };
 }
 
-function prepareTree(document) {
+function* prepareTreeSteps(document, due) {
+  let ticks = 0;
   const nodeById = new Map();
   const childCounts = new Map();
   for (const node of document.document.nodes) {
+    if ((++ticks & 2047) === 0 && due()) yield;
     nodeById.set(node.id, node);
     childCounts.set(node.id, 0);
   }
   for (const node of document.document.nodes) {
+    if ((++ticks & 2047) === 0 && due()) yield;
     if (node.parentId !== null) childCounts.set(node.parentId, childCounts.get(node.parentId) + 1);
   }
 
   const childrenById = new Map();
   for (const [id, count] of childCounts) childrenById.set(id, new Array(count));
   for (const node of document.document.nodes) {
+    if ((++ticks & 2047) === 0 && due()) yield;
     if (node.parentId !== null) childrenById.get(node.parentId)[node.order] = node.id;
   }
 
@@ -76,6 +80,7 @@ function prepareTree(document) {
   const levels = [];
   const stack = [document.document.rootId];
   while (stack.length > 0) {
+    if ((++ticks & 2047) === 0 && due()) yield;
     const id = stack.pop();
     const depth = depthById.get(id);
     preorder.push(id);
@@ -89,6 +94,7 @@ function prepareTree(document) {
   }
   return { nodeById, childrenById, preorder, depthById, levels };
 }
+function prepareTree(document) { return prepareTreeSteps(document, NEVER).next().value; }
 
 export function prepareLayoutTree(document) {
   return prepareTree(document);
@@ -126,13 +132,16 @@ function validateDimensions(document, tree, dimensions) {
   return { sizes, errors };
 }
 
+const NEVER = () => false;
 function finite(value) {
   return Number.isFinite(value);
 }
 
-function buildPositionMap(tree, dimensions, positionForId) {
+function* buildPositionMapSteps(tree, dimensions, positionForId, due) {
+  let ticks = 0;
   const nodesById = Object.create(null);
   for (const id of tree.preorder) {
+    if ((++ticks & 2047) === 0 && due()) yield;
     const size = dimensions.get(id);
     const position = positionForId(id);
     nodesById[id] = {
@@ -146,10 +155,13 @@ function buildPositionMap(tree, dimensions, positionForId) {
   }
   return nodesById;
 }
+function buildPositionMap(tree, dimensions, positionForId) { return buildPositionMapSteps(tree, dimensions, positionForId, NEVER).next().value; }
 
-function directionalEdges(tree, nodesById, direction) {
+function* directionalEdgesSteps(tree, nodesById, direction, due) {
+  let ticks = 0;
   const edges = [];
   for (const parentId of tree.preorder) {
+    if ((++ticks & 2047) === 0 && due()) yield;
     const parent = nodesById[parentId];
     for (const childId of tree.childrenById.get(parentId)) {
       const child = nodesById[childId];
@@ -173,6 +185,7 @@ function directionalEdges(tree, nodesById, direction) {
   }
   return edges;
 }
+function directionalEdges(tree, nodesById, direction) { return directionalEdgesSteps(tree, nodesById, direction, NEVER).next().value; }
 
 function getBounds(nodesById, preorder, margin) {
   let minX = Number.POSITIVE_INFINITY;
@@ -206,10 +219,12 @@ function geometryIsFinite(nodesById, preorder, edges, bounds) {
   return [bounds.x, bounds.y, bounds.width, bounds.height].every(finite);
 }
 
-function directionalLayout(tree, dimensions, direction, options) {
+function* directionalLayoutSteps(tree, dimensions, direction, options, due) {
   const horizontal = direction === "left-to-right" || direction === "right-to-left";
+  let ticks = 0;
   const spans = new Map();
   for (let index = tree.preorder.length - 1; index >= 0; index -= 1) {
+    if ((++ticks & 2047) === 0 && due()) yield;
     const id = tree.preorder[index];
     const childIds = tree.childrenById.get(id);
     const breadthSize = horizontal ? dimensions.get(id).height : dimensions.get(id).width;
@@ -222,6 +237,7 @@ function directionalLayout(tree, dimensions, direction, options) {
 
   const maxMainByDepth = [];
   for (const id of tree.preorder) {
+    if ((++ticks & 2047) === 0 && due()) yield;
     const depth = tree.depthById.get(id);
     const mainSize = horizontal ? dimensions.get(id).width : dimensions.get(id).height;
     maxMainByDepth[depth] = Math.max(maxMainByDepth[depth] ?? 0, mainSize);
@@ -239,6 +255,7 @@ function directionalLayout(tree, dimensions, direction, options) {
 
   const breadthCenterById = new Map([[tree.preorder[0], 0]]);
   for (const id of tree.preorder) {
+    if ((++ticks & 2047) === 0 && due()) yield;
     const childIds = tree.childrenById.get(id);
     if (childIds.length === 0) continue;
     let groupSpan = 0;
@@ -253,7 +270,7 @@ function directionalLayout(tree, dimensions, direction, options) {
   }
 
   const mainSign = direction === "right-to-left" || direction === "bottom-to-top" ? -1 : 1;
-  const nodesById = buildPositionMap(tree, dimensions, (id) => {
+  const nodesById = yield* buildPositionMapSteps(tree, dimensions, (id) => {
     const size = dimensions.get(id);
     const depth = tree.depthById.get(id);
     const mainCenter = mainCenterByDepth[depth] * mainSign;
@@ -262,8 +279,8 @@ function directionalLayout(tree, dimensions, direction, options) {
       return { x: mainCenter - size.width / 2, y: breadthCenter - size.height / 2 };
     }
     return { x: breadthCenter - size.width / 2, y: mainCenter - size.height / 2 };
-  });
-  const edges = directionalEdges(tree, nodesById, direction);
+  }, due);
+  const edges = yield* directionalEdgesSteps(tree, nodesById, direction, due);
   const bounds = getBounds(nodesById, tree.preorder, options.margin);
   if (!geometryIsFinite(nodesById, tree.preorder, edges, bounds)) {
     return failure([error("GEOMETRY_NOT_FINITE", "Layout produced non-finite geometry.")]);
@@ -281,6 +298,7 @@ function directionalLayout(tree, dimensions, direction, options) {
     },
   };
 }
+function directionalLayout(tree, dimensions, direction, options) { return directionalLayoutSteps(tree, dimensions, direction, options, NEVER).next().value; }
 
 function halfAngleSum(group, nodeRadii, branchGap, radius) {
   let sum = 0;
@@ -513,4 +531,17 @@ export function layoutValidatedDocument(document, configuration) {
     return directionalLayout(tree, dimensionResult.sizes, direction, optionResult.options);
   }
   return radialLayout(tree, dimensionResult.sizes, optionResult.options);
+}
+
+/** Tree layout of a validated document in slices: yieldTask is awaited whenever a slice of about 6 ms is used up. Same result as layoutValidatedDocument with trustedSizes and preparedTree. */
+export function layoutTreeAsync(document, sizes, direction, yieldTask) {
+  return (async () => {
+    let start = performance.now();
+    const due = () => performance.now() - start > 6;
+    const drive = async (steps) => { let step = steps.next(); while (!step.done) { await yieldTask(); start = performance.now(); step = steps.next(); } return step.value; };
+    const tree = await drive(prepareTreeSteps(document, due));
+    const options = parseOptions("tree", {}).options;
+    const result = await drive(directionalLayoutSteps(tree, sizes, direction, options, due));
+    return { tree, result };
+  })();
 }

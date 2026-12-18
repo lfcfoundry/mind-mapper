@@ -1,12 +1,16 @@
 import { newMapV2, project } from './model/v2.js';
-import { createEditor, hierarchy, outlinePage } from './browser/controller.js';
-import { FONT } from './browser/measurement.js';
-import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
+import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
+import { FONT, measureLabel } from './browser/measurement.js';
+import { jsonCanvasSteps, viewFromEditor, canvasFileNameFor } from './export/json-canvas.js';
+import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, writeAutosave, writeAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
-import { renderMap } from './browser/renderer.js';
+import { layoutTreeAsync } from './layout/layout.js';
+import { renderMap, renderMapSteps, branchIndexes, branchIndexesStepper } from './browser/renderer.js';
+import { workerDrawSupported, startWorkerDraw } from './browser/worker-draw.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
-import { worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
+import { dropTarget, keyboardMove } from './browser/drag.js';
+import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('map'), stage = $('stage'), context = canvas.getContext('2d');
@@ -23,18 +27,20 @@ function nextId() { let id; do id = `node-${++sequence}`; while (usedIds.has(id)
 let widths = new Map();
 function measureCached(text) { let w = widths.get(text); if (w === undefined) { if (widths.size > 50000) widths = new Map(); w = measureContext.measureText(text).width; widths.set(text, w); } return w; }
 // Big files: measure labels in short steps (about 4 ms each) so the page stays responsive; the editor then finds every width ready.
+let premeasured = null, premeasuredFor = null, precomputedLayout = null, orderedPre = null;
 async function premeasure(doc) {
-  const nodes = doc.document.nodes; if (nodes.length < 400) return;
-  let start = performance.now();
+  premeasured = null; premeasuredFor = null; precomputedLayout = null; const nodes = doc.document.nodes; if (nodes.length < 400) return;
+  const sizes = new Map(); let start = performance.now();
   for (const node of nodes) {
-    for (const paragraph of node.label.split('\n')) if (paragraph.length < 40) measureCached(paragraph);
-    if (performance.now() - start > 4) { await new Promise((r) => setTimeout(r)); start = performance.now(); }
+    sizes.set(node.id, { label: node.label, ...measureLabel(node.label, measureCached) });
+    if (performance.now() - start > 4) { await nextTask(); start = performance.now(); }
   }
+  premeasured = sizes; premeasuredFor = doc; precomputedLayout = await layoutTreeAsync(doc, sizes, 'left-to-right', nextTask);
 }
 function makeEditor(loaded) {
   const doc = loaded.document;
   usedIds = new Set(doc.document.nodes.map((n) => n.id).concat(doc.document.relationships.map((r) => r.id)));
-  return createEditor(doc, measureCached, nextId, { trustCandidate: true }, loaded.sidecar);
+  return createEditor(doc, measureCached, nextId, { trustCandidate: true, trustInitial: true }, loaded.sidecar, loaded.document === premeasuredFor ? premeasured : null, loaded.document === premeasuredFor ? precomputedLayout : null);
 }
 let storage = null;
 try { storage = window.localStorage; } catch { /* restricted browser context; file save remains available */ }
@@ -44,10 +50,12 @@ if (!storage) $('save-note').textContent = 'Browser autosave unavailable · use 
 else if (restored && !restored.ok) $('save-note').textContent = 'Browser autosave could not be read · open a saved file';
 let view = resetView(1, 1), size, frame = null, page = 0;
 const pageSize = 80;
+let noteTimer = null;
 function announce(message) { $('app-status').textContent = message; }
+function flash(message) { announce(message); const note = $('map-note'); note.textContent = message; note.hidden = false; clearTimeout(noteTimer); noteTimer = setTimeout(() => { note.hidden = true; }, 6000); } // short note beside the view bar, where the eyes are
 const { createObjectURL: makeBlobHref, revokeObjectURL: dropBlobHref } = URL; // aliased so no css-style call text appears in the build
 function download(name, text, type = 'text/plain') {
-  const href = makeBlobHref(new Blob([text], { type }));
+  const href = makeBlobHref(new Blob(Array.isArray(text) ? text : [text], { type }));
   const link = Object.assign(document.createElement('a'), { href, download: name }); document.body.append(link); link.click(); link.remove();
   setTimeout(() => dropBlobHref(href), 4000);
 }
@@ -70,14 +78,28 @@ function markChanged() {
   $('save-note').textContent = storage ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
   clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 400);
 }
-function replaceMap(loaded, message) {
+// A message task: no 4 ms timer delay between slices, and input events still get their turn between them.
+const taskChannel = new MessageChannel(), taskWaiting = [];
+taskChannel.port1.onmessage = () => { taskWaiting.shift()?.(); };
+const nextTask = () => new Promise((r) => { taskWaiting.push(r); taskChannel.port2.postMessage(0); });
+function replaceMap(loaded, message, built) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
-  editor = makeEditor(loaded); page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
-  const saved = writeAutosave(storage, loaded.model);
-  $('save-note').textContent = saved ? 'Autosaved in this browser' : storage ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
-  if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
+  editor = built || makeEditor(loaded); if (orderedPre && orderedPre.editor === editor && orderedPre.generation === editor.generation) { ordered_cache = orderedPre.list; orderedGeneration = orderedPre.generation; orderedEditor = editor; } orderedPre = null; premeasured = null; premeasuredFor = null; precomputedLayout = null; page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
+  const revisionNow = documentRevision;
+  const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
+  const saveNow = async () => {
+    if (documentRevision !== revisionNow) return; // an edit or a newer map came first; its own autosave covers it
+    const saved = big ? await writeAutosaveAsync(storage, loaded.model, () => { if (documentRevision !== revisionNow) throw new Error('stale'); return nextTask(); }) : writeAutosave(storage, loaded.model);
+    if (big && documentRevision !== revisionNow) return;
+    $('save-note').textContent = saved ? 'Autosaved in this browser' : storage ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
+    if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
+  };
+  if (big) $('save-note').textContent = 'Autosave pending'; else saveNow();
   view = fitView(editor.layout.bounds, size.width, size.height);
+  openedBig = loaded.document.document.nodes.length >= 5000;
+  if (openedBig) knownIds = null; // a big file does not pop all its topics in one by one (that animation redraws every topic each frame)
   update(); announce(message);
+  if (big) setTimeout(saveNow);
 }
 window.addEventListener('pagehide', flushAutosave);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAutosave(); });
@@ -93,13 +115,21 @@ $('file').onchange = async () => {
   const token = ++openToken, revision = documentRevision;
   if (file.size > MAX_FILE_BYTES) { announce('That file is too large (5 MB limit).'); return; }
   try {
-    const loaded = loadFromText(await file.text());
+    const loaded = await loadFromTextAsync(await file.text(), nextTask);
     if (token !== openToken) return;
     if (!loaded.ok) { announce(loaded.message); return; }
     announce('Opening...'); await premeasure(loaded.document);
     if (token !== openToken) return;
     if (documentRevision !== revision && !unsavedOk()) { announce('Open cancelled. Your current map is unchanged.'); return; }
-    replaceMap(loaded, loaded.converted ? `Opened ${file.name}. Converted from the older file version; saving writes the new version.` : `Opened ${file.name}.`);
+    // Big maps: build the editor (layout) in its own task, then save and draw in the next, so no one block holds the page for the whole open.
+    let built = null; if (loaded.document.document.nodes.length >= 2000) { await nextTask(); if (token !== openToken) return; built = makeEditor(loaded); await nextTask(); if (token !== openToken) return;
+      // The outline order of a big map is built here in short slices, so the first update after the open does not build it in one block.
+      let t = 0; const steps = hierarchyStepper(built.document, () => performance.now() - t > 4); let r;
+      do { t = performance.now(); r = steps.next(); if (!r.done) { await nextTask(); if (token !== openToken) return; } } while (!r.done);
+      orderedPre = { editor: built, generation: built.generation, list: r.value };
+      const bsteps = branchIndexesStepper(built.layout.structuralEdges, () => performance.now() - t > 4); let br;
+      do { t = performance.now(); br = bsteps.next(); if (!br.done) { await nextTask(); if (token !== openToken) return; } } while (!br.done); }
+    replaceMap(loaded, loaded.converted ? `Opened ${file.name}. Converted from the older file version; saving writes the new version.` : `Opened ${file.name}.`, built);
   } catch (error) {
     if (token !== openToken) return;
     diag.logError('file read', error?.message ?? error, error?.stack ?? '');
@@ -110,17 +140,40 @@ $('save').onclick = () => {
   const out = toFileText(editor.model); if (!out.ok) { announce(out.message); return; }
   const name = fileNameFor(editor.document.document.title); download(name, out.text, 'application/json'); dirty = false; $('save-note').textContent = 'Saved as ' + name; announce(`Saved ${name}.`);
 };
+let exporting = false;
+$('export-canvas').onclick = async () => {
+  if (exporting) return; exporting = true; const token = openToken;
+  try {
+    // Big maps are written in 2 ms slices so the page stays responsive; the file pieces go straight into the download.
+    let t = performance.now(); const view = viewFromEditor(editor, editor.sidecar), steps = jsonCanvasSteps(view, () => performance.now() - t > 2, true); let r;
+    do { t = performance.now(); r = steps.next(); if (!r.done) { await nextTask(); if (token !== openToken) { announce('Export cancelled: a different map was opened.'); return; } } } while (!r.done);
+    const out = r.value; if (!out.ok) { announce(out.message); return; }
+    const name = canvasFileNameFor(view.title), blob = new Blob(out.parts, { type: 'application/json' }); await nextTask(); // the file, its link and the click each get their own task
+    const href = makeBlobHref(blob), link = Object.assign(document.createElement('a'), { href, download: name }); document.body.append(link); await nextTask();
+    link.click(); link.remove(); setTimeout(() => dropBlobHref(href), 4000);
+    announce(`Exported ${name}: ${out.nodes} cards, ${out.edges} arrows. It keeps cards, positions and arrows; Save file keeps everything.`);
+  } finally { exporting = false; }
+};
+let measureCtx = null;
+function textWidth(text) { measureCtx = measureCtx || document.createElement('canvas').getContext('2d'); measureCtx.font = '16px system-ui, sans-serif'; return text.split('\n').reduce((w, line) => Math.max(w, measureCtx.measureText(line).width), 0); }
+// The box sits exactly over the topic, in the topic's own font and size (16 px text, 22 px lines, 16/14 px padding, all scaled with the zoom), and grows as you type.
 function positionEditor() {
   if (!editor.editing) return;
-  const node = editor.layout.nodesById[editor.editing.id];
+  const node = editor.layout.nodesById[editor.editing.id], input = $('label-input'), phone = size.width <= 700, s = view.scale;
   const point = worldToViewport(node, view);
-  const width = Math.min(size.width - 16, Math.max(220, node.width * view.scale));
-  $('editor').style.width = `${width}px`;
-  $('editor').style.left = `${Math.max(8, Math.min(size.width - width - 8, point.x))}px`;
-  $('editor').style.maxHeight = `${size.height - 16}px`;
-  const height = $('editor').getBoundingClientRect().height;
-  $('editor').style.top = `${Math.max(8, Math.min(size.height - height - 8, point.y))}px`;
+  const worldWidth = Math.min(Math.max(node.width, textWidth(input.value) + 36), Math.max(node.width, 320));
+  const width = Math.min(size.width - 16, worldWidth * s);
+  const form = $('editor'); form.style.setProperty('--ed-scale', String(s)); form.style.width = `${width}px`;
+  input.style.height = 'auto'; input.style.height = `${Math.max(node.height * s, input.scrollHeight)}px`;
+  const height = form.getBoundingClientRect().height;
+  let left = Math.max(8, Math.min(size.width - width - 8, point.x)), top = Math.max(8, Math.min(size.height - height - 8, point.y));
+  if (phone) { // dock above the keyboard: the visible bottom edge of the page, in map coordinates
+    const vv = window.visualViewport, box = canvas.getBoundingClientRect(), bottom = vv ? vv.offsetTop + vv.height - box.top : size.height;
+    left = 8; form.style.width = `${size.width - 16}px`; top = Math.max(8, Math.min(size.height, bottom) - form.getBoundingClientRect().height - 8);
+  }
+  form.style.left = `${left}px`; form.style.top = `${top}px`;
 }
+if (window.visualViewport) visualViewport.addEventListener('resize', () => positionEditor());
 // Light/dark theme: a saved choice wins; otherwise follow the system. The Canvas reads the same semantic roles as the CSS.
 let theme = 'light';
 try { const saved = localStorage.getItem('mind-mapper-theme'); theme = saved === 'dark' || saved === 'light' ? saved : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch { /* storage or matchMedia unavailable: stay light */ }
@@ -132,12 +185,57 @@ function applyTheme(next, save) {
 }
 applyTheme(theme, false);
 $('theme').onclick = () => { applyTheme(theme === 'dark' ? 'light' : 'dark', true); announce(theme === 'dark' ? 'Dark mode on.' : 'Light mode on.'); invalidate(); };
-function draw() {
-  frame = null; diag.time('draw', () => renderMap(context, editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); positionEditor(); diag.markFirstDraw();
+function afterDraw() {
+  positionEditor(); diag.markFirstDraw();
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
   $('view-hint').hidden = view.scale >= 1 || (studio && studio.view !== 'map');
 }
-function invalidate() { if (frame === null) frame = requestAnimationFrame(draw); }
+// The first picture of a big map is drawn in short slices on a hidden canvas and copied over when finished, so the page is never held for the whole drawing.
+// Any new request (zoom, edit, resize) drops it and draws the usual way at once.
+let progressive = null, openedBig = false;
+const sliceChannel = new MessageChannel();
+sliceChannel.port1.onmessage = () => { if (progressive) runSlice(progressive); };
+function runSlice(job) {
+  const t0 = performance.now(); let done = false;
+  try { done = job.steps.next().done; } catch (error) { progressive = null; diag.logError('draw', error?.message ?? error, error?.stack ?? ''); return; }
+  job.spent += performance.now() - t0;
+  if (!done) { job.nextDue = performance.now() + 6; sliceChannel.port2.postMessage(0); return; }
+  progressive = null; diag.record?.('draw', job.spent);
+  context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(job.canvas, 0, 0); afterDraw();
+}
+// The numbers in the round branch badges, written the same way the usual drawing writes them.
+function writeBadgeNumbers(badges, tokens) {
+  if (!badges.length) return;
+  context.save(); context.setTransform(size.dpr, 0, 0, size.dpr, 0, 0); context.translate(view.x, view.y); context.scale(view.scale, view.scale);
+  context.fillStyle = tokens.onAccent; context.font = `700 ${12 / view.scale}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle';
+  for (let i = 0; i < badges.length; i += 3) context.fillText(String(badges[i + 2]), badges[i], badges[i + 1] + .5 / view.scale);
+  context.restore();
+}
+function cancelProgressive() { progressive?.cancel?.(); progressive = null; }
+function draw() {
+  frame = null;
+  if (openedBig) {
+    openedBig = false;
+    const options = drawOptions();
+    if (view.scale < .2 && !options.focus && !options.enter && !editor.editing && workerDrawSupported()) { // zoomed out on a big map: draw the picture in a background worker
+      const startedAt = performance.now(), tokens = theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS;
+      const job = startWorkerDraw({
+        editor, view, size, tokens, colors: options.branchColors, pixelWidth: canvas.width, pixelHeight: canvas.height,
+        top: viewportToWorld({ x: 0, y: 0 }, view), bottom: viewportToWorld({ x: size.width, y: size.height }, view), nextTask,
+        onDone: (bitmap, badges) => { if (progressive !== job) { bitmap.close?.(); return; } progressive = null; context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(bitmap, 0, 0); bitmap.close?.(); writeBadgeNumbers(badges, tokens); diag.record?.('draw', performance.now() - startedAt); afterDraw(); },
+        onFail: () => { if (progressive === job) { progressive = null; invalidate(); } },
+      });
+      progressive = job; return;
+    }
+    const off = document.createElement('canvas'); off.width = canvas.width; off.height = canvas.height;
+    const job = { canvas: off, spent: 0, nextDue: 0, steps: null }; let started = performance.now();
+    job.steps = renderMapSteps(off.getContext('2d'), editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, options, () => performance.now() - started > 6);
+    progressive = job; const orig = job.steps.next.bind(job.steps); job.steps.next = () => { started = performance.now(); return orig(); };
+    runSlice(job); return;
+  }
+  diag.time('draw', () => renderMap(context, editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); afterDraw();
+}
+function invalidate() { cancelProgressive(); if (frame === null) frame = requestAnimationFrame(draw); }
 let ordered_cache = null, orderedGeneration = -1, orderedEditor = null; // outline order only changes when the map does
 function zoomView(base, point, factor) {
   // Keep an already smaller view after resize/document edits from jumping inward.
@@ -188,32 +286,42 @@ function reveal() {
   if (point.x < 24 || point.x > size.width - 24 || point.y < 24 || point.y > size.height - 24) view = pan(view, size.width / 2 - point.x, size.height / 2 - point.y);
   invalidate();
 }
-function finishEdit() { $('editor').hidden = true; $('edit-error').textContent = ''; $('label-input').removeAttribute('aria-invalid'); canvas.focus({ preventScroll: true }); update(); }
-function cancelEdit() { editor.cancelEdit(); finishEdit(); }
-function beginEdit() {
+function finishEdit() { fresh = false; $('editor').hidden = true; $('edit-error').textContent = ''; $('label-input').removeAttribute('aria-invalid'); canvas.focus({ preventScroll: true }); update(); }
+function cancelEdit() { const wasFresh = fresh; editor.cancelEdit(); fresh = false; finishEdit(); if (wasFresh && editor.canUndo) { action('undo'); announce('New topic discarded.'); } } // Escape on a topic just added drops it instead of leaving "New idea" behind
+let fresh = false; // true while the box is open on a topic that was just added: Enter and Tab then keep the ideas coming
+function beginEdit(typed) {
   if (editor.editing) return;
+  if (typeof typed !== 'string') typed = undefined;
   const edit = editor.beginEdit(); if (!edit) return;
-  $('editor').hidden = false; $('label-input').value = edit.label; positionEditor(); invalidate();
-  $('label-input').focus(); $('label-input').select();
+  if (view.scale < .6) { const node = editor.layout.nodesById[edit.id]; view = readView(node, size.width, size.height); } // tiny text cannot be edited in place: zoom to 100% first
+  $('editor').hidden = false; $('label-input').value = typed ?? edit.label; positionEditor(); invalidate();
+  $('label-input').focus(); if (typed === undefined) $('label-input').select(); else $('label-input').setSelectionRange(typed.length, typed.length);
+  positionEditor();
 }
 function action(method) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
   const result = diag.time(`edit ${method}`, () => editor[method]());
-  if (!result.ok) announce(result.error.message);
-  else { announce(`${method === 'deleteSelected' ? 'Branch deleted' : method === 'addChild' ? 'Child added' : method === 'undo' ? 'Undone' : 'Redone'}.`); markChanged(); update(); reveal(); }
+  if (!result.ok) flash(result.error.message);
+  else { announce(`${method === 'deleteSelected' ? 'Branch deleted' : method === 'addSibling' ? 'Topic added beside' : method === 'addChild' ? 'Child added' : method === 'undo' ? 'Undone' : 'Redone'}.`); markChanged(); update(); reveal(); }
   return result;
 }
+let after = null; // 'sibling' or 'child': save this label, then add the next topic and open it for typing
 $('editor').onsubmit = (event) => {
-  event.preventDefault(); const result = diag.time('edit commit', () => editor.commitEdit($('label-input').value));
+  event.preventDefault(); const next = after; after = null; const result = diag.time('edit commit', () => editor.commitEdit($('label-input').value));
   if (!result.ok) { $('edit-error').textContent = result.error.message; $('label-input').setAttribute('aria-invalid', 'true'); $('label-input').focus(); return; }
   finishEdit(); reveal(); markChanged(); announce('Label updated.');
+  if (next) { const added = action(next === 'child' ? 'addChild' : 'addSibling'); if (added?.ok) { beginEdit(); fresh = true; } }
 };
 $('cancel').onclick = cancelEdit;
 $('label-input').onkeydown = (event) => {
   if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); }
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('editor').requestSubmit(); }
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); after = fresh ? 'sibling' : null; $('editor').requestSubmit(); }
+  else if (event.key === 'Tab' && !event.shiftKey && !event.isComposing && fresh) { event.preventDefault(); after = 'child'; $('editor').requestSubmit(); }
 };
-$('add').onclick = () => { if (action('addChild')?.ok) beginEdit(); };
+$('label-input').oninput = positionEditor;
+$('next-idea').onclick = () => { after = 'sibling'; $('editor').requestSubmit(); };
+$('add-under').onclick = () => { after = 'child'; $('editor').requestSubmit(); };
+$('add').onclick = () => { if (action('addChild')?.ok) { beginEdit(); fresh = true; } };
 $('edit').onclick = beginEdit;
 function deleteBranch() {
   if (editor.editing || !editor.selectedId || editor.selectedId === editor.rootId) return;
@@ -233,6 +341,7 @@ $('reset').onclick = () => { view = resetView(size.width, size.height); invalida
 for (const [id, factor] of [['zoom-in', 1.25], ['zoom-out', .8]]) $(id).onclick = () => { view = zoomView(view, { x: size.width / 2, y: size.height / 2 }, factor); invalidate(); };
 $('previous').onclick = () => { page -= 1; refreshOutline(); };
 $('next').onclick = () => { page += 1; refreshOutline(); };
+let tabLeaves = false; canvas.addEventListener('blur', () => { tabLeaves = false; });
 $('app').addEventListener('keydown', (event) => {
   // An active edit owns Escape even when keyboard focus is on another app control.
   // Respect input composition and controls that already consumed the key.
@@ -243,12 +352,23 @@ $('app').addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())) {
     event.preventDefault(); action(event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo'); return;
   }
+  if (event.key === 'Escape' && gesture?.drag) { event.preventDefault(); endDrag(false); return; }
   if (!(event.target === canvas || event.target.closest('#outline'))) return;
+  if (event.altKey && !event.ctrlKey && !event.metaKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+    event.preventDefault(); keyMove({ ArrowUp: 'earlier', ArrowDown: 'later', ArrowLeft: 'out', ArrowRight: 'in' }[event.key]); return;
+  }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) {
     event.preventDefault(); editor.navigate(event.key); update(); reveal();
     if (event.target !== canvas) refreshOutline(true);
-  } else if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); beginEdit(); }
-  else if (event.key === 'Insert') { event.preventDefault(); if (action('addChild')?.ok) beginEdit(); }
+  } else if (event.key === 'F2') { event.preventDefault(); beginEdit(); }
+  else if (event.key === 'Enter') { event.preventDefault(); if (event.target === canvas) { if (action('addSibling')?.ok) { beginEdit(); fresh = true; } } else beginEdit(); }
+  else if (event.key === 'Tab' && event.target === canvas && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    if (tabLeaves) { tabLeaves = false; return; } // Escape, then Tab, moves on to the next control as usual
+    event.preventDefault(); if (action('addChild')?.ok) { beginEdit(); fresh = true; }
+  }
+  else if (event.key === 'Escape' && event.target === canvas) tabLeaves = true;
+  else if (event.target === canvas && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && editor.selectedId) { event.preventDefault(); beginEdit(event.key); }
+  else if (event.key === 'Insert') { event.preventDefault(); if (action('addChild')?.ok) { beginEdit(); fresh = true; } }
   else if (event.key === 'Delete') { event.preventDefault(); deleteBranch(); }
 });
 studio = createStudio({ $, getEditor: () => editor, afterEdit: () => { markChanged(); update(); }, announce, showMap: () => { studio.setView('map'); update(true); reveal(); }, redraw: () => { resize(); invalidate(); } });
@@ -263,8 +383,12 @@ canvas.onpointerdown = (event) => {
     event.preventDefault(); $('label-input').focus({ preventScroll: true }); return;
   }
   canvas.focus({ preventScroll: true }); canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, local(event));
-  if (pointers.size === 1) gesture = { start: local(event), base: { ...view }, moved: false, pinch: false };
-  if (pointers.size === 2) { const info = pair(); gesture = { ...gesture, pinch: true, base: { ...view }, ...info }; }
+  if (pointers.size === 1) {
+    const cand = hitTest(editor.layout, local(event), view), isRoot = cand === editor.rootId;
+    gesture = { start: local(event), base: { ...view }, moved: false, pinch: false, cand: cand && !isRoot ? cand : null, touch: event.pointerType !== 'mouse', drag: null, timer: 0 };
+    if (gesture.cand && gesture.touch) { const g = gesture; g.timer = setTimeout(() => { g.timer = 0; if (gesture === g && !g.moved && !g.pinch) { navigator.vibrate?.(12); startDrag(g, g.start); } }, 380); } // phones: press and hold to pick a topic up
+  }
+  if (pointers.size === 2) { if (gesture?.timer) clearTimeout(gesture.timer); if (gesture?.drag) endDrag(false); const info = pair(); gesture = { ...gesture, cand: null, drag: null, pinch: true, base: { ...view }, ...info }; }
 };
 canvas.onpointermove = (event) => {
   if (!pointers.has(event.pointerId) || !gesture) return;
@@ -273,12 +397,61 @@ canvas.onpointermove = (event) => {
     const info = pair(); view = pan(zoomView(gesture.base, gesture.center, info.distance / Math.max(1, gesture.distance)), info.center.x - gesture.center.x, info.center.y - gesture.center.y); invalidate();
   } else if (!gesture.pinch) {
     const dx = point.x - gesture.start.x, dy = point.y - gesture.start.y;
-    if (Math.hypot(dx, dy) > 8) gesture.moved = true;
+    if (gesture.drag) { moveDrag(point); return; }
+    if (Math.hypot(dx, dy) > 8) { gesture.moved = true; if (gesture.timer) { clearTimeout(gesture.timer); gesture.timer = 0; } }
+    if (gesture.moved && gesture.cand && !gesture.touch) { startDrag(gesture, point); return; } // mouse: dragging a topic moves it; dragging empty space still pans
     if (gesture.moved) { view = pan(gesture.base, dx, dy); invalidate(); }
   }
 };
+// ---- Drag to move: a ghost follows the pointer, the landing spot is shown before you let go, and the drop is one Undo step.
+let dragLayer = null;
+function dragParts() {
+  if (!dragLayer) { dragLayer = $('drag-layer'); dragLayer.innerHTML = '<div class="drag-ghost"></div><div class="drop-mark"></div>'; }
+  return { ghost: dragLayer.children[0], mark: dragLayer.children[1] };
+}
+function startDrag(g, point) {
+  g.drag = { id: g.cand, target: null }; g.moved = true; editor.select(g.cand); update();
+  const node = editor.document.document.nodes.find((n) => n.id === g.cand), { ghost } = dragParts();
+  ghost.textContent = [...node.label].length > 40 ? [...node.label].slice(0, 40).join('') + '…' : node.label; dragLayer.hidden = false; ghost.hidden = false;
+  announce(`Picked up ${node.label}. Move it over a topic, then let go. Escape cancels.`); moveDrag(point);
+}
+function moveDrag(point) {
+  const { ghost, mark } = dragParts(), d = gesture.drag, vertical = /top|bottom/.test(editor.layoutMode);
+  ghost.style.transform = `translate(${Math.round(point.x + 18)}px, ${Math.round(point.y + 26)}px)`;
+  const t = dropTarget(editor.layout, editor.document.document.nodes, d.id, viewportToWorld(point, view), vertical); d.target = t && !t.noop ? t : null;
+  mark.className = 'drop-mark'; mark.hidden = !t;
+  if (!t) return;
+  if (t.kind === 'child') {
+    const a = worldToViewport({ x: t.rect.x, y: t.rect.y }, view); mark.classList.add('inside');
+    Object.assign(mark.style, { left: `${a.x - 5}px`, top: `${a.y - 5}px`, width: `${t.rect.width * view.scale + 10}px`, height: `${t.rect.height * view.scale + 10}px` });
+  } else {
+    const a = worldToViewport({ x: t.line.x1, y: t.line.y1 }, view), b = worldToViewport({ x: t.line.x2, y: t.line.y2 }, view); const flat = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+    mark.classList.add('line', flat ? 'flat' : 'tall');
+    Object.assign(mark.style, { left: `${Math.min(a.x, b.x) - (flat ? 0 : 2)}px`, top: `${Math.min(a.y, b.y) - (flat ? 2 : 0)}px`, width: flat ? `${Math.abs(b.x - a.x)}px` : '4px', height: flat ? '4px' : `${Math.abs(b.y - a.y)}px` });
+  }
+  if (t.noop) mark.classList.add('same');
+}
+function endDrag(drop) {
+  const d = gesture?.drag; if (!d) return; gesture.drag = null; if (gesture.timer) clearTimeout(gesture.timer);
+  if (dragLayer) dragLayer.hidden = true;
+  if (!drop || !d.target) { announce(drop ? 'Dropped where it already was. Nothing moved.' : 'Move cancelled.'); return; }
+  const nodes = editor.document.document.nodes, label = (id) => nodes.find((n) => n.id === id).label;
+  const moved = label(d.id), where = label(d.target.parentId), kind = d.target.kind;
+  const result = editor.moveTopic(d.id, d.target.parentId, d.target.index);
+  if (!result.ok) { flash(result.error.message); return; }
+  announce(kind === 'child' ? `Moved “${moved}” under “${where}”. Ctrl+Z undoes it.` : `Moved “${moved}” ${kind} “${label(d.target.targetId)}”. Ctrl+Z undoes it.`); markChanged(); update(); reveal();
+}
+function keyMove(step) {
+  const id = editor.selectedId, to = id && keyboardMove(editor.document.document.nodes, id, step);
+  if (!to) { announce('It cannot move that way.'); return; }
+  const result = editor.moveTopic(id, to.parentId, to.index);
+  if (!result.ok) { flash(result.error.message); return; }
+  announce(`Moved ${step === 'in' ? 'under the topic above' : step === 'out' ? 'out beside its parent' : step}. Ctrl+Z undoes it.`); markChanged(); update(); reveal();
+}
 function release(event, cancel = false) {
   if (!pointers.has(event.pointerId)) return;
+  if (gesture?.drag) endDrag(!cancel);
+  if (gesture?.timer) { clearTimeout(gesture.timer); gesture.timer = 0; }
   if (!cancel && pointers.size === 1 && gesture && !gesture.pinch && !gesture.moved) {
     editor.select(hitTest(editor.layout, local(event), view)); update();
     const selected = editor.document.document.nodes.find((n) => n.id === editor.selectedId);
@@ -339,12 +512,13 @@ function placeMoreMenu() {
 function refreshExtras() {
   if (!ready) return;
   if (!calm) {
-    const ids = Object.keys(editor.layout.nodesById);
-    if (knownIds && ids.some((id) => !knownIds.has(id)) && knownIds !== null) for (const id of ids) if (!knownIds.has(id)) enterAt.set(id, performance.now());
-    knownIds = new Set(ids);
+    const nodes = editor.layout.nodesById; // the previous layout's table is kept as the "known" set: no 50,000-entry copy per update
+    if (knownIds) for (const id in nodes) if (!(id in knownIds)) enterAt.set(id, performance.now());
+    knownIds = nodes;
   }
   {
-    const show = Object.keys(editor.layout.nodesById).length === 1 && !editor.editing;
+    let count = 0; for (const id in editor.layout.nodesById) if (++count > 1) break;
+    const show = count === 1 && !editor.editing;
     $('welcome').hidden = !show;
     if (show && size && size.width) { // keep the center topic clear of the card: center it in the space above the card
       const node = editor.layout.nodesById[editor.rootId], free = size.height - $('welcome').firstElementChild.offsetHeight - 28;
@@ -352,8 +526,7 @@ function refreshExtras() {
     }
   }
   {
-    const byNode = new Map(); let next = 0;
-    for (const edge of editor.layout.structuralEdges) byNode.set(edge.childId, byNode.has(edge.parentId) ? byNode.get(edge.parentId) : next++);
+    const byNode = branchIndexes(editor.layout.structuralEdges); // cached for this layout; a big map fills it in slices while opening
     for (const button of $('outline').children) {
       const index = byNode.get(button.dataset.nodeId);
       if (index === undefined) { button.removeAttribute('data-branch'); continue; }
@@ -364,10 +537,11 @@ function refreshExtras() {
   }
 }
 {
-  $('welcome-add').onclick = () => { editor.select(editor.rootId); update(); if (action('addChild')?.ok) beginEdit(); };
+  $('welcome-add').onclick = () => { editor.select(editor.rootId); update(); if (action('addChild')?.ok) { beginEdit(); fresh = true; } };
   $('welcome-rename').onclick = () => { editor.select(editor.rootId); update(); beginEdit(); };
 }
 {
-  $('add').title = 'Add child (Insert)'; $('edit').title = 'Edit label (Enter or F2)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
+  $('add').title = 'Add child (Tab or Insert)'; $('edit').title = 'Edit label (F2, or just start typing)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
 }
 ready = true; placeMoreMenu(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();
+if (location.hash === '#test-hooks') window.__mm = { get editor() { return editor; }, get view() { return view; } }; // lets the browser checks find topics on the canvas; does nothing otherwise

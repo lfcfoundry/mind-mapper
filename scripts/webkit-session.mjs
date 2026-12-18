@@ -13,6 +13,7 @@ export async function wkSession(port = 4444) {
     go: (u) => call('POST', P('/url'), { url: u }),
     eval: (src, args = []) => call('POST', P('/execute/sync'), { script: src, args }),
     evalAsync: (src, args = []) => call('POST', P('/execute/async'), { script: src, args }),
+    actions: (list) => call('POST', P('/actions'), { actions: list }),
     size: (w, h) => call('POST', P('/window/rect'), { width: w, height: h }),
     shot: async () => Buffer.from(await call('GET', P('/screenshot')), 'base64'),
     close: async () => { try { await call('DELETE', P('')); } catch {} try { process.kill(-drv.pid); } catch {} },

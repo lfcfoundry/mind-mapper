@@ -1,4 +1,4 @@
-import { parseAnyMap, serializeV2 } from '../model/index.js';
+import { parseAnyMap, parseAnyMapAsync, serializeAutosaveAsync, serializeV2 } from '../model/index.js';
 
 export const AUTOSAVE_KEY = 'mind-mapper:autosave:v2';
 export const AUTOSAVE_KEY_V1 = 'mind-mapper:autosave:v1';
@@ -18,9 +18,27 @@ export function loadFromText(text) {
   return { ok: true, document: result.document, model: result.model, sidecar: result.sidecar, converted: result.converted };
 }
 
+// Same as loadFromText; maps of 100 KB or more are checked in separate tasks.
+export function loadFromTextAsync(text, yieldTask) {
+  return (async () => {
+  if (typeof text !== 'string' || text.length < 100000) return loadFromText(text);
+  const result = await parseAnyMapAsync(text, yieldTask);
+  if (!result.ok) return { ok: false, message: `That file is not a valid Mind Mapper map (${result.errors[0]?.message ?? 'unreadable'}).` };
+  return { ok: true, document: result.document, model: result.model, sidecar: result.sidecar, converted: result.converted };
+  })();
+}
+
 export function toFileText(model, trusted = false) {
   const result = serializeV2(model, trusted);
   return result.ok ? { ok: true, text: result.json } : { ok: false, message: 'This map cannot be saved: ' + result.errors[0].message };
+}
+
+// Same as writeAutosave for a big map: the text is built in slices (yieldTask is awaited between them).
+export function writeAutosaveAsync(storage, model, yieldTask) {
+  return (async () => {
+    let text; try { text = await serializeAutosaveAsync(model, yieldTask); } catch { return false; }
+    try { storage.setItem(AUTOSAVE_KEY, text); return true; } catch { return false; }
+  })();
 }
 
 export function readAutosave(storage) {

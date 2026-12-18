@@ -74,7 +74,8 @@ function checkLabel(value, maximum, path, codePrefix, entityId, errors) {
   return value.normalize("NFC").trim();
 }
 
-function validateNodes(nodes, documentId, rootId, errors) {
+// A generator so a big file can be checked in slices: it pauses (yield) when due() says the current slice is used up. validateNodes runs it to the end at once.
+function* validateNodesSteps(nodes, documentId, rootId, errors, due) {
   const byId = new Map();
   const indexById = new Map();
   const seenEntities = new Map();
@@ -97,11 +98,13 @@ function validateNodes(nodes, documentId, rootId, errors) {
   const roots = [];
   const orders = new Map();
 
-  nodes.forEach((node, index) => {
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    if ((index & 2047) === 2047 && due()) yield;
     const path = "$.document.nodes[" + index + "]";
     if (!isRecord(node)) {
       addError(errors, "NODE_INVALID", path, "Node must be an object.");
-      return;
+      continue;
     }
     checkFields(node, NODE_FIELDS, path, errors);
 
@@ -162,9 +165,11 @@ function validateNodes(nodes, documentId, rootId, errors) {
     if (!Number.isInteger(node.order) || node.order < 0) {
       addError(errors, "SIBLING_ORDER_INVALID", path + ".order", "Sibling order must be a non-negative integer.", idValid ? id : undefined);
     }
-  });
+  }
 
+  let step = 0;
   for (const [parentId, siblings] of orders) {
+    if ((++step & 1023) === 0 && due()) yield;
     const valid = siblings.filter((item) => Number.isInteger(item.order) && item.order >= 0);
     const seen = new Set();
     let duplicate = false;
@@ -228,7 +233,9 @@ function validateNodes(nodes, documentId, rootId, errors) {
     }
   }
 
+  if (due()) yield;
   for (const [id, node] of byId) {
+    if ((++step & 4095) === 0 && due()) yield;
     if (id === rootId || node.parentId === null || !validId(node.parentId)) continue;
     if (!byId.has(node.parentId)) {
       addError(
@@ -242,9 +249,15 @@ function validateNodes(nodes, documentId, rootId, errors) {
     }
   }
 
+  if (due()) yield;
   detectCycles(byId, indexById, errors);
+  if (due()) yield;
   detectUnreachable(byId, children, indexById, rootId, errors);
   return { byId, indexById, children, roots };
+}
+
+function validateNodes(nodes, documentId, rootId, errors) {
+  return validateNodesSteps(nodes, documentId, rootId, errors, () => false).next().value;
 }
 
 function detectCycles(byId, indexById, errors) {
@@ -302,12 +315,14 @@ function detectUnreachable(byId, children, indexById, rootId, errors) {
   }
 }
 
-function validateRelationships(relationships, nodes, documentId, errors) {
+function* validateRelationshipsSteps(relationships, nodes, documentId, errors, due) {
   const relationshipIds = new Set();
   const entities = new Map();
   if (validId(documentId)) entities.set(documentId, "$.document.id");
+  let tick = 0;
   for (const [id, node] of nodes.byId) {
     entities.set(id, "$.document.nodes[" + nodes.indexById.get(id) + "].id");
+    if ((++tick & 4095) === 0 && due()) yield;
   }
   const duplicateKeys = new Map();
 
@@ -329,11 +344,13 @@ function validateRelationships(relationships, nodes, documentId, errors) {
     );
   }
 
-  relationships.forEach((relationship, index) => {
+  for (let index = 0; index < relationships.length; index += 1) {
+    const relationship = relationships[index];
+    if ((index & 2047) === 2047 && due()) yield;
     const path = "$.document.relationships[" + index + "]";
     if (!isRecord(relationship)) {
       addError(errors, "RELATIONSHIP_INVALID", path, "Relationship must be an object.");
-      return;
+      continue;
     }
     checkFields(relationship, RELATIONSHIP_FIELDS, path, errors);
 
@@ -397,7 +414,7 @@ function validateRelationships(relationships, nodes, documentId, errors) {
       validId(id) ? id : undefined,
       errors,
     );
-    if (!sourceValid || !targetValid || !directionValid || normalizedLabel === null) return;
+    if (!sourceValid || !targetValid || !directionValid || normalizedLabel === null) continue;
 
     if (relationship.sourceId === relationship.targetId) {
       addError(
@@ -407,7 +424,7 @@ function validateRelationships(relationships, nodes, documentId, errors) {
         "Self-links are not allowed in schema version " + SCHEMA_VERSION + ".",
         validId(id) ? id : undefined,
       );
-      return;
+      continue;
     }
 
     let sourceId = relationship.sourceId;
@@ -433,14 +450,18 @@ function validateRelationships(relationships, nodes, documentId, errors) {
     } else {
       duplicateKeys.set(duplicateKey, validId(id) ? id : path);
     }
-  });
+  }
 }
 
-export function validateDocument(value) {
+function validateRelationships(relationships, nodes, documentId, errors) {
+  validateRelationshipsSteps(relationships, nodes, documentId, errors, () => false).next();
+}
+
+function validateHead(value) {
   const errors = [];
   if (!isRecord(value)) {
     addError(errors, "DOCUMENT_INVALID", "$", "Document must be a JSON object.");
-    return { valid: false, errors };
+    return { done: { valid: false, errors } };
   }
   checkFields(value, ["format", "schemaVersion", "document"], "$", errors);
   if (value.format !== DOCUMENT_FORMAT) {
@@ -459,12 +480,12 @@ export function validateDocument(value) {
     );
   }
   if (value.schemaVersion !== SCHEMA_VERSION) {
-    return { valid: false, errors };
+    return { done: { valid: false, errors } };
   }
 
   if (!isRecord(value.document)) {
     addError(errors, "DOCUMENT_BODY_INVALID", "$.document", "Document body must be an object.");
-    return { valid: false, errors };
+    return { done: { valid: false, errors } };
   }
 
   const document = value.document;
@@ -490,7 +511,29 @@ export function validateDocument(value) {
     addError(errors, "ROOT_ID_INVALID", "$.document.rootId", "Root ID must be a valid identifier.");
   }
 
+  return { errors, document };
+}
+
+export function validateDocument(value) {
+  const h = validateHead(value); if (h.done) return h.done;
+  const { errors, document } = h;
   const nodes = validateNodes(document.nodes, document.id, document.rootId, errors);
   validateRelationships(document.relationships, nodes, document.id, errors);
   return { valid: errors.length === 0, errors };
+}
+
+// Same result as validateDocument; yieldTask is awaited between the big steps so a large file is checked in separate tasks.
+export function validateDocumentAsync(value, yieldTask) {
+  return (async () => {
+    const h = validateHead(value); if (h.done) return h.done;
+    const { errors, document } = h; await yieldTask();
+    const steps = validateNodesSteps(document.nodes, document.id, document.rootId, errors, () => performance.now() - sliceStart > 6);
+    let sliceStart = performance.now(), step = steps.next();
+    while (!step.done) { await yieldTask(); sliceStart = performance.now(); step = steps.next(); }
+    const nodes = step.value; await yieldTask();
+    const rel = validateRelationshipsSteps(document.relationships, nodes, document.id, errors, () => performance.now() - sliceStart > 6);
+    sliceStart = performance.now(); let rstep = rel.next();
+    while (!rstep.done) { await yieldTask(); sliceStart = performance.now(); rstep = rel.next(); }
+    return { valid: errors.length === 0, errors };
+  })();
 }

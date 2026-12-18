@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.0 (2026.12.18)
+- New: drag a topic to move it. Drag over the middle of another topic and a dashed box says "Add inside"; drag over the top or bottom edge and a line shows it will land before or after. Let go and it moves, with the whole branch; Ctrl+Z puts it back in one step. Escape cancels. Dragging empty space still pans, and the center topic cannot be picked up. On phones, press and hold a topic for a moment to pick it up; a quick swipe still pans.
+- New: Alt + arrow keys move the selected topic: Up and Down reorder it, Left moves it out beside its parent, Right moves it under the topic above.
+- Checked in Chromium 156, Firefox 158 and WebKitGTK 2.54.5 with real mouse drags (and a real touch press-and-hold in Chromium); not yet tried on a real phone or the owner's laptop.
+
+## 0.8.0 (2026.12.18)
+- New: keep typing. On the map, Tab adds a topic under the selected one and Enter adds the next one beside it; the new topic opens for typing at once. While typing a new topic, Enter saves and adds the next one, Tab saves and adds one under. Starting to type on a selected topic renames it. Escape on a new topic drops it. Escape, then Tab, leaves the map. Keys between ideas: about 3 before, 1 now.
+- New: edit right on the topic. The box sits over the topic in its own font and size and grows as you type; Save and Cancel stay as small labeled buttons under the dashed frame. On phones the box docks above the keyboard with Next idea and Add under buttons.
+- Messages such as "Select a parent node first" also show beside the view bar. The welcome card and shortcut list teach Tab and Enter.
+
+## 0.7.0 (2026.12.18)
+- New: File > Export Canvas saves the map as a JSON Canvas file (.canvas), the open format Obsidian and other canvas apps read. Every topic becomes a text card at its place on the map, colored by kind (claim, question, source); branches become plain lines and typed links become arrows with their words. Notes, status and quotes go into the card text. It is one-way: Save file still keeps everything. Cards that carry a note, status or quote are widened to 252 and made tall enough for their lines, and kept from overlapping. Written in short steps: the page's longest frozen moment is 4 to 6 ms at 10,000 topics and 5 to 6 ms at 50,000 in Chromium 156, Firefox 158 and WebKitGTK 2.54.5 (one exception: WebKitGTK on a wide 50,000-topic map, 20 ms and noisy); the export takes 30 to 38 ms at 10,000 topics and 117 to 203 ms at 50,000. Not yet opened in Obsidian.
+
+## 0.6.1 (2026.12.18)
+- Faster to open big maps (50,000 topics, middle of 5 paired rounds, Chromium 156, Firefox 158, WebKitGTK 2.54.5): they open 29 to 57% sooner and the longest frozen moment is 22 to 68% shorter. At 10,000 topics Chromium and WebKitGTK open 28 to 42% sooner; Firefox is within noise (-5% and +4% over 13 paired rounds).
+- How: the first zoomed-out picture of a big map is drawn by a background worker; the outline order, the file check, the version conversion, the typed-link drawing and the branch index are built in short steps. The saved file is unchanged. Pictures match the old drawing at 99.75 to 99.99% on big maps and 100.00% on all 15 standard pictures.
+- Still not done: the longest frozen moment at 50,000 topics is 25 to 50 ms, not yet under 8 ms.
+
 ## 0.6.0 (2026.12.18)
 - New: Focus button in the zoom bar. With it on, the selected topic, its parent, children and linked topics stay readable and every other topic shows as a bar; only the selected topic's links are drawn. Off by default.
 - New: Find a topic box above the outline. Type words and pick a match to select it and show it on the map; it looks in labels, notes and kind words (type "claim" to list claims). Enter picks the first match, Escape clears.

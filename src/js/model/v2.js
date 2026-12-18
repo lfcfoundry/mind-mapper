@@ -4,7 +4,7 @@
 // The tree rules, limits and tree commands are the proven 0.3.0 ones: this file projects the tree and the cross-links
 // into the v1 shape for them, and folds the result back. Old version 1 files convert on open, without asking.
 import { DOCUMENT_FORMAT } from "./schema.js";
-import { validateDocument } from "./validate.js";
+import { validateDocument, validateDocumentAsync } from "./validate.js";
 
 export const SCHEMA_VERSION_2 = 2;
 export const ITEM_KINDS = Object.freeze(["idea", "claim", "question", "source"]);
@@ -78,38 +78,51 @@ function checkV2(value) {
 }
 
 /** Version 2 document -> { document: v1 shape for the tree engine, sidecar: what v1 cannot hold }. */
-export function project(model) {
+function* projectSteps(model, due) {
   const d = model.document, parent = new Map(), order = new Map(), homeLink = new Map();
   const side = { items: new Map(), links: new Map(), homes: new Map(), quotes: (d.quotes ?? []).map((q) => ({ ...q })) };
-  for (const lk of d.links) if (lk.type === "contains") { parent.set(lk.to, lk.from); order.set(lk.to, lk.order); homeLink.set(lk.to, lk.id); }
-  const nodes = d.items.map((it) => {
+  const tick = (k) => (k & 4095) === 4095 && due();
+  for (let k = 0; k < d.links.length; k += 1) { const lk = d.links[k]; if (lk.type === "contains") { parent.set(lk.to, lk.from); order.set(lk.to, lk.order); homeLink.set(lk.to, lk.id); } if (tick(k)) yield; }
+  const nodes = [];
+  for (let k = 0; k < d.items.length; k += 1) {
+    const it = d.items[k];
     const extra = {}; if (it.note !== undefined) extra.note = it.note; if (it.status !== undefined) extra.status = it.status;
     side.items.set(it.id, { kind: it.kind, ...extra });
-    return { id: it.id, parentId: it.id === d.rootId ? null : (parent.get(it.id) ?? null), order: it.id === d.rootId ? 0 : (order.get(it.id) ?? 0), label: it.text };
-  });
+    nodes.push({ id: it.id, parentId: it.id === d.rootId ? null : (parent.get(it.id) ?? null), order: it.id === d.rootId ? 0 : (order.get(it.id) ?? 0), label: it.text });
+    if (tick(k)) yield;
+  }
   const relationships = [];
-  for (const lk of d.links) {
-    if (lk.type === "contains") continue;
-    side.links.set(lk.id, { type: lk.type, label: lk.label, direction: lk.direction });
-    relationships.push({ id: lk.id, sourceId: lk.from, targetId: lk.to, direction: lk.direction ?? "directed", label: lk.label ?? lk.type });
+  for (let k = 0; k < d.links.length; k += 1) {
+    const lk = d.links[k];
+    if (lk.type !== "contains") {
+      side.links.set(lk.id, { type: lk.type, label: lk.label, direction: lk.direction });
+      relationships.push({ id: lk.id, sourceId: lk.from, targetId: lk.to, direction: lk.direction ?? "directed", label: lk.label ?? lk.type });
+    }
+    if (tick(k)) yield;
   }
   for (const [child, id] of homeLink) side.homes.set(child, id);
   return { document: { format: DOCUMENT_FORMAT, schemaVersion: 1, document: { id: d.id, title: d.title, rootId: d.rootId, nodes, relationships } }, sidecar: side };
 }
+export function project(model) { return projectSteps(model, () => false).next().value; }
 
-/** Version 1 file -> version 2 model + its sidecar. Labels exactly equal to supports, contradicts or causes become that link type. */
-export function fromV1(v1) {
-  const d = v1.document, taken = new Set([d.id, ...d.nodes.map((n) => n.id), ...d.relationships.map((r) => r.id)]);
+function* fromV1Steps(v1, due) {
+  const d = v1.document, taken = new Set([d.id]);
+  const tick = (k) => (k & 4095) === 4095 && due();
+  for (let k = 0; k < d.nodes.length; k += 1) { taken.add(d.nodes[k].id); if (tick(k)) yield; }
+  for (let k = 0; k < d.relationships.length; k += 1) { taken.add(d.relationships[k].id); if (tick(k)) yield; }
   const homeId = (child) => { let id = "contains-" + child; while (taken.has(id)) id += "-"; taken.add(id); return id; };
-  const items = d.nodes.map((n) => ({ id: n.id, kind: "idea", text: n.label }));
-  const links = [];
-  for (const n of d.nodes) if (n.parentId !== null) links.push({ id: homeId(n.id), from: n.parentId, to: n.id, type: "contains", order: n.order });
-  for (const r of d.relationships) {
+  const items = [], links = [];
+  for (let k = 0; k < d.nodes.length; k += 1) { const n = d.nodes[k]; items.push({ id: n.id, kind: "idea", text: n.label }); if (tick(k)) yield; }
+  for (let k = 0; k < d.nodes.length; k += 1) { const n = d.nodes[k]; if (n.parentId !== null) links.push({ id: homeId(n.id), from: n.parentId, to: n.id, type: "contains", order: n.order }); if (tick(k)) yield; }
+  for (let k = 0; k < d.relationships.length; k += 1) {
+    const r = d.relationships[k];
     const type = TYPED_WORDS.includes(r.label) ? r.label : "related";
     links.push({ id: r.id, from: r.sourceId, to: r.targetId, type, label: r.label, direction: r.direction });
+    if (tick(k)) yield;
   }
   return { format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } };
 }
+export function fromV1(v1) { return fromV1Steps(v1, () => false).next().value; }
 
 /** Fold a (possibly edited) v1 tree document back into version 2, keeping kinds, notes, statuses and link types by id. */
 export function fold(v1, sidecar) {
@@ -160,6 +173,23 @@ export function parseAnyMap(json) {
   return { ok: true, model, document: v.projected.document, sidecar: v.projected.sidecar, converted };
 }
 
+/** Same result as parseAnyMap, but a big version 1 file is checked in separate tasks (yieldTask is awaited between steps) so the page is never held for the whole check. */
+export function parseAnyMapAsync(json, yieldTask) {
+  return (async () => {
+  if (typeof json !== "string") return parseAnyMap(json);
+  let value; try { value = JSON.parse(json); } catch { return parseAnyMap(json); }
+  if (!(isRecord(value) && value.schemaVersion === 1)) return parseAnyMap(json);
+  await yieldTask();
+  const v1 = await validateDocumentAsync(value, yieldTask); if (!v1.valid) return { ok: false, errors: v1.errors };
+  await yieldTask();
+  const run = async (gen) => { let t = performance.now(); const g = gen(() => performance.now() - t > 6); let r = g.next(); while (!r.done) { await yieldTask(); t = performance.now(); r = g.next(); } return r.value; };
+  const model = await run((due) => fromV1Steps(value, due));
+  await yieldTask();
+  const { document, sidecar } = await run((due) => projectSteps(model, due));
+  return { ok: true, model, document, sidecar, converted: true };
+  })();
+}
+
 /** Version 2 text. Always canonical: items, then contains links, then other links. */
 export function serializeV2(model, trusted = false) {
   // trusted: the model came from an editor whose every change was already checked (autosave); Save file still checks everything.
@@ -170,6 +200,23 @@ export function serializeV2(model, trusted = false) {
   const out = { format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } };
   if (d.quotes?.length) out.document.quotes = d.quotes.map((q) => { const o = { id: q.id, sourceId: q.sourceId, text: q.text }; if (q.where !== undefined) o.where = q.where; return o; });
   return { ok: true, json: JSON.stringify(out, null, 2), errors: [] };
+}
+
+/** Autosave text for a big map, built in slices (yieldTask is awaited between them). Compact JSON with the same fields and order as serializeV2; readers parse it the same way. */
+export function serializeAutosaveAsync(model, yieldTask) {
+  return (async () => {
+    const d = model.document;
+    const pick = (list, make) => list.map(make);
+    const parts = [];
+    const chunked = async (list, make) => { const out = []; for (let i = 0; i < list.length; i += 4000) { out.push(JSON.stringify(list.slice(i, i + 4000).map(make)).slice(1, -1)); if (i + 4000 < list.length) await yieldTask(); } return out.filter(Boolean).join(","); };
+    const items = await chunked(d.items, (it) => { const o = { id: it.id, kind: it.kind, text: it.text }; if (it.note !== undefined) o.note = it.note; if (it.status !== undefined) o.status = it.status; return o; });
+    await yieldTask();
+    const links = await chunked(d.links, (lk) => { const o = { id: lk.id, from: lk.from, to: lk.to, type: lk.type }; if (lk.order !== undefined) o.order = lk.order; if (lk.label !== undefined) o.label = lk.label; if (lk.direction !== undefined) o.direction = lk.direction; return o; });
+    const head = JSON.stringify({ format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items: [], links: [] } });
+    let text = head.replace('"items":[],"links":[]', () => '"items":[' + items + '],"links":[' + links + ']');
+    if (d.quotes?.length) { const q = JSON.stringify(d.quotes.map((x) => { const o = { id: x.id, sourceId: x.sourceId, text: x.text }; if (x.where !== undefined) o.where = x.where; return o; })); text = text.slice(0, -2) + ',"quotes":' + q + '}}'; }
+    return text;
+  })();
 }
 
 /** Write a version 1 file when nothing would be lost (only ideas; contains and related links). */
