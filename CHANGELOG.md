@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.1 (2026.12.18)
+- Fixed: the Undo note sits a little higher so it never touches the view bar under it (checked at desktop and phone size).
+
 ## 0.12.0 (2026.12.18)
 - Changed: deleting a branch of 20 topics or fewer no longer asks "are you sure". It deletes at once and shows a note with an Undo button for 10 seconds (Ctrl+Z works too). Bigger branches still ask first. Needs the owner's approval because it changes the visual design standard's "keep confirmation" line (the standard is updated in the same change).
 
