@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 (2026.12.18)
+- New: keep typing. On the map, Tab adds a topic under the selected one and Enter adds the next one beside it; the new topic opens for typing at once. While typing a new topic, Enter saves and adds the next one, Tab saves and adds one under. Starting to type on a selected topic renames it. Escape on a new topic drops it. Escape, then Tab, leaves the map. Keys between ideas: about 3 before, 1 now.
+- New: edit right on the topic. The box sits over the topic in its own font and size and grows as you type; Save and Cancel stay as small labeled buttons under the dashed frame. On phones the box docks above the keyboard with Next idea and Add under buttons.
+- Messages such as "Select a parent node first" also show beside the view bar. The welcome card and shortcut list teach Tab and Enter.
+
 ## 0.7.0 (2026.12.18)
 - New: File > Export Canvas saves the map as a JSON Canvas file (.canvas), the open format Obsidian and other canvas apps read. Every topic becomes a text card at its place on the map, colored by kind (claim, question, source); branches become plain lines and typed links become arrows with their words. Notes, status and quotes go into the card text. It is one-way: Save file still keeps everything. Cards that carry a note, status or quote are widened to 252 and made tall enough for their lines, and kept from overlapping. Written in short steps: the page's longest frozen moment is 4 to 6 ms at 10,000 topics and 5 to 6 ms at 50,000 in Chromium 156, Firefox 158 and WebKitGTK 2.54.5 (one exception: WebKitGTK on a wide 50,000-topic map, 20 ms and noisy); the export takes 30 to 38 ms at 10,000 topics and 117 to 203 ms at 50,000. Not yet opened in Obsidian.
 

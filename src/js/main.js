@@ -49,7 +49,9 @@ if (!storage) $('save-note').textContent = 'Browser autosave unavailable · use 
 else if (restored && !restored.ok) $('save-note').textContent = 'Browser autosave could not be read · open a saved file';
 let view = resetView(1, 1), size, frame = null, page = 0;
 const pageSize = 80;
+let noteTimer = null;
 function announce(message) { $('app-status').textContent = message; }
+function flash(message) { announce(message); const note = $('map-note'); note.textContent = message; note.hidden = false; clearTimeout(noteTimer); noteTimer = setTimeout(() => { note.hidden = true; }, 6000); } // short note beside the view bar, where the eyes are
 const { createObjectURL: makeBlobHref, revokeObjectURL: dropBlobHref } = URL; // aliased so no css-style call text appears in the build
 function download(name, text, type = 'text/plain') {
   const href = makeBlobHref(new Blob(Array.isArray(text) ? text : [text], { type }));
@@ -151,17 +153,26 @@ $('export-canvas').onclick = async () => {
     announce(`Exported ${name}: ${out.nodes} cards, ${out.edges} arrows. It keeps cards, positions and arrows; Save file keeps everything.`);
   } finally { exporting = false; }
 };
+let measureCtx = null;
+function textWidth(text) { measureCtx = measureCtx || document.createElement('canvas').getContext('2d'); measureCtx.font = '16px system-ui, sans-serif'; return text.split('\n').reduce((w, line) => Math.max(w, measureCtx.measureText(line).width), 0); }
+// The box sits exactly over the topic, in the topic's own font and size (16 px text, 22 px lines, 16/14 px padding, all scaled with the zoom), and grows as you type.
 function positionEditor() {
   if (!editor.editing) return;
-  const node = editor.layout.nodesById[editor.editing.id];
+  const node = editor.layout.nodesById[editor.editing.id], input = $('label-input'), phone = size.width <= 700, s = view.scale;
   const point = worldToViewport(node, view);
-  const width = Math.min(size.width - 16, Math.max(220, node.width * view.scale));
-  $('editor').style.width = `${width}px`;
-  $('editor').style.left = `${Math.max(8, Math.min(size.width - width - 8, point.x))}px`;
-  $('editor').style.maxHeight = `${size.height - 16}px`;
-  const height = $('editor').getBoundingClientRect().height;
-  $('editor').style.top = `${Math.max(8, Math.min(size.height - height - 8, point.y))}px`;
+  const worldWidth = Math.min(Math.max(node.width, textWidth(input.value) + 36), Math.max(node.width, 320));
+  const width = Math.min(size.width - 16, worldWidth * s);
+  const form = $('editor'); form.style.setProperty('--ed-scale', String(s)); form.style.width = `${width}px`;
+  input.style.height = 'auto'; input.style.height = `${Math.max(node.height * s, input.scrollHeight)}px`;
+  const height = form.getBoundingClientRect().height;
+  let left = Math.max(8, Math.min(size.width - width - 8, point.x)), top = Math.max(8, Math.min(size.height - height - 8, point.y));
+  if (phone) { // dock above the keyboard: the visible bottom edge of the page, in map coordinates
+    const vv = window.visualViewport, box = canvas.getBoundingClientRect(), bottom = vv ? vv.offsetTop + vv.height - box.top : size.height;
+    left = 8; form.style.width = `${size.width - 16}px`; top = Math.max(8, Math.min(size.height, bottom) - form.getBoundingClientRect().height - 8);
+  }
+  form.style.left = `${left}px`; form.style.top = `${top}px`;
 }
+if (window.visualViewport) visualViewport.addEventListener('resize', () => positionEditor());
 // Light/dark theme: a saved choice wins; otherwise follow the system. The Canvas reads the same semantic roles as the CSS.
 let theme = 'light';
 try { const saved = localStorage.getItem('mind-mapper-theme'); theme = saved === 'dark' || saved === 'light' ? saved : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch { /* storage or matchMedia unavailable: stay light */ }
@@ -274,32 +285,42 @@ function reveal() {
   if (point.x < 24 || point.x > size.width - 24 || point.y < 24 || point.y > size.height - 24) view = pan(view, size.width / 2 - point.x, size.height / 2 - point.y);
   invalidate();
 }
-function finishEdit() { $('editor').hidden = true; $('edit-error').textContent = ''; $('label-input').removeAttribute('aria-invalid'); canvas.focus({ preventScroll: true }); update(); }
-function cancelEdit() { editor.cancelEdit(); finishEdit(); }
-function beginEdit() {
+function finishEdit() { fresh = false; $('editor').hidden = true; $('edit-error').textContent = ''; $('label-input').removeAttribute('aria-invalid'); canvas.focus({ preventScroll: true }); update(); }
+function cancelEdit() { const wasFresh = fresh; editor.cancelEdit(); fresh = false; finishEdit(); if (wasFresh && editor.canUndo) { action('undo'); announce('New topic discarded.'); } } // Escape on a topic just added drops it instead of leaving "New idea" behind
+let fresh = false; // true while the box is open on a topic that was just added: Enter and Tab then keep the ideas coming
+function beginEdit(typed) {
   if (editor.editing) return;
+  if (typeof typed !== 'string') typed = undefined;
   const edit = editor.beginEdit(); if (!edit) return;
-  $('editor').hidden = false; $('label-input').value = edit.label; positionEditor(); invalidate();
-  $('label-input').focus(); $('label-input').select();
+  if (view.scale < .6) { const node = editor.layout.nodesById[edit.id]; view = readView(node, size.width, size.height); } // tiny text cannot be edited in place: zoom to 100% first
+  $('editor').hidden = false; $('label-input').value = typed ?? edit.label; positionEditor(); invalidate();
+  $('label-input').focus(); if (typed === undefined) $('label-input').select(); else $('label-input').setSelectionRange(typed.length, typed.length);
+  positionEditor();
 }
 function action(method) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
   const result = diag.time(`edit ${method}`, () => editor[method]());
-  if (!result.ok) announce(result.error.message);
-  else { announce(`${method === 'deleteSelected' ? 'Branch deleted' : method === 'addChild' ? 'Child added' : method === 'undo' ? 'Undone' : 'Redone'}.`); markChanged(); update(); reveal(); }
+  if (!result.ok) flash(result.error.message);
+  else { announce(`${method === 'deleteSelected' ? 'Branch deleted' : method === 'addSibling' ? 'Topic added beside' : method === 'addChild' ? 'Child added' : method === 'undo' ? 'Undone' : 'Redone'}.`); markChanged(); update(); reveal(); }
   return result;
 }
+let after = null; // 'sibling' or 'child': save this label, then add the next topic and open it for typing
 $('editor').onsubmit = (event) => {
-  event.preventDefault(); const result = diag.time('edit commit', () => editor.commitEdit($('label-input').value));
+  event.preventDefault(); const next = after; after = null; const result = diag.time('edit commit', () => editor.commitEdit($('label-input').value));
   if (!result.ok) { $('edit-error').textContent = result.error.message; $('label-input').setAttribute('aria-invalid', 'true'); $('label-input').focus(); return; }
   finishEdit(); reveal(); markChanged(); announce('Label updated.');
+  if (next) { const added = action(next === 'child' ? 'addChild' : 'addSibling'); if (added?.ok) { beginEdit(); fresh = true; } }
 };
 $('cancel').onclick = cancelEdit;
 $('label-input').onkeydown = (event) => {
   if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); }
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('editor').requestSubmit(); }
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); after = fresh ? 'sibling' : null; $('editor').requestSubmit(); }
+  else if (event.key === 'Tab' && !event.shiftKey && !event.isComposing && fresh) { event.preventDefault(); after = 'child'; $('editor').requestSubmit(); }
 };
-$('add').onclick = () => { if (action('addChild')?.ok) beginEdit(); };
+$('label-input').oninput = positionEditor;
+$('next-idea').onclick = () => { after = 'sibling'; $('editor').requestSubmit(); };
+$('add-under').onclick = () => { after = 'child'; $('editor').requestSubmit(); };
+$('add').onclick = () => { if (action('addChild')?.ok) { beginEdit(); fresh = true; } };
 $('edit').onclick = beginEdit;
 function deleteBranch() {
   if (editor.editing || !editor.selectedId || editor.selectedId === editor.rootId) return;
@@ -319,6 +340,7 @@ $('reset').onclick = () => { view = resetView(size.width, size.height); invalida
 for (const [id, factor] of [['zoom-in', 1.25], ['zoom-out', .8]]) $(id).onclick = () => { view = zoomView(view, { x: size.width / 2, y: size.height / 2 }, factor); invalidate(); };
 $('previous').onclick = () => { page -= 1; refreshOutline(); };
 $('next').onclick = () => { page += 1; refreshOutline(); };
+let tabLeaves = false; canvas.addEventListener('blur', () => { tabLeaves = false; });
 $('app').addEventListener('keydown', (event) => {
   // An active edit owns Escape even when keyboard focus is on another app control.
   // Respect input composition and controls that already consumed the key.
@@ -333,8 +355,15 @@ $('app').addEventListener('keydown', (event) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) {
     event.preventDefault(); editor.navigate(event.key); update(); reveal();
     if (event.target !== canvas) refreshOutline(true);
-  } else if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); beginEdit(); }
-  else if (event.key === 'Insert') { event.preventDefault(); if (action('addChild')?.ok) beginEdit(); }
+  } else if (event.key === 'F2') { event.preventDefault(); beginEdit(); }
+  else if (event.key === 'Enter') { event.preventDefault(); if (event.target === canvas) { if (action('addSibling')?.ok) { beginEdit(); fresh = true; } } else beginEdit(); }
+  else if (event.key === 'Tab' && event.target === canvas && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    if (tabLeaves) { tabLeaves = false; return; } // Escape, then Tab, moves on to the next control as usual
+    event.preventDefault(); if (action('addChild')?.ok) { beginEdit(); fresh = true; }
+  }
+  else if (event.key === 'Escape' && event.target === canvas) tabLeaves = true;
+  else if (event.target === canvas && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && editor.selectedId) { event.preventDefault(); beginEdit(event.key); }
+  else if (event.key === 'Insert') { event.preventDefault(); if (action('addChild')?.ok) { beginEdit(); fresh = true; } }
   else if (event.key === 'Delete') { event.preventDefault(); deleteBranch(); }
 });
 studio = createStudio({ $, getEditor: () => editor, afterEdit: () => { markChanged(); update(); }, announce, showMap: () => { studio.setView('map'); update(true); reveal(); }, redraw: () => { resize(); invalidate(); } });
@@ -450,10 +479,10 @@ function refreshExtras() {
   }
 }
 {
-  $('welcome-add').onclick = () => { editor.select(editor.rootId); update(); if (action('addChild')?.ok) beginEdit(); };
+  $('welcome-add').onclick = () => { editor.select(editor.rootId); update(); if (action('addChild')?.ok) { beginEdit(); fresh = true; } };
   $('welcome-rename').onclick = () => { editor.select(editor.rootId); update(); beginEdit(); };
 }
 {
-  $('add').title = 'Add child (Insert)'; $('edit').title = 'Edit label (Enter or F2)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
+  $('add').title = 'Add child (Tab or Insert)'; $('edit').title = 'Edit label (F2, or just start typing)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
 }
 ready = true; placeMoreMenu(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();

@@ -84,7 +84,6 @@ aside summary { font-size: 13px; letter-spacing: .02em; }
 #outline button:hover:enabled { background: var(--root-surface); text-decoration: none; }
 #outline [aria-selected=true] { background: var(--accent-surface); border: 1px solid var(--accent); border-inline-start-width: 4px; }
 .paging button { border-color: transparent; }
-#editor { border-radius: 10px; }
 #editor button { border-radius: 6px; }
 footer { padding: 6px 18px; }
 @media (max-width: 700px) {
@@ -152,3 +151,15 @@ button.mini { padding: 2px 8px; min-height: 28px; font-size: 12px; margin-left: 
 
 .find-panel { margin-bottom: 12px; } .find-panel .field { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; } .find-panel input { box-sizing: border-box; width: 100%; }
 .find-results { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 2px; } .find-results button { width: 100%; text-align: left; overflow-wrap: anywhere; min-height: 38px; border-color: transparent; background: transparent; border-radius: 6px; padding: 6px 10px; }
+
+/* Edit right on the topic: the text box sits over the topic in its own font and size; the dashed frame and labeled Save/Cancel stay (visual standard). */
+#editor { padding: 0; background: transparent; border: 0; border-radius: 0; overflow: visible; --ed-scale: 1; }
+#editor label { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+#editor textarea { box-sizing: border-box; min-height: 0; margin: 0; overflow: hidden; resize: none; border: 1px solid var(--border); border-radius: calc(10px * var(--ed-scale)); background: var(--surface); color: var(--ink); font: calc(16px * var(--ed-scale)) / calc(22px * var(--ed-scale)) system-ui, sans-serif; padding: calc(14px * var(--ed-scale)) calc(16px * var(--ed-scale)); outline: 2px dashed var(--accent); outline-offset: -4px; }
+#editor textarea:focus-visible { outline: 2px dashed var(--accent); outline-offset: -4px; }
+#editor .ed-actions { display: flex; gap: 4px; margin-top: 4px; }
+#editor .ed-actions button { min-height: 32px; min-width: 0; padding: 2px 10px; font-size: 13px; }
+#next-idea, #add-under { display: none; }
+#map-note { position: absolute; left: 8px; right: 8px; margin-inline: auto; width: max-content; max-width: calc(100% - 16px); bottom: 62px; z-index: 2; padding: 6px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; color: var(--ink); }
+#map-note[hidden] { display: none; }
+@media (max-width: 700px) { #editor .ed-actions button { min-height: 44px; font-size: 14px; } #next-idea, #add-under { display: inline-block; } #editor .ed-actions { flex-wrap: wrap; } }

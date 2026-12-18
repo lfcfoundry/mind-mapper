@@ -100,6 +100,15 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
       return result;
     },
+    addSibling() { // a new topic right after the selected one; the center topic has no neighbors, so it gets a child instead
+      if (!selectedId) return { ok: false, error: { message: 'Select a topic first.' } };
+      const node = current.document.nodes.find((n) => n.id === selectedId);
+      if (!node || node.parentId === null || node.parentId === undefined) return this.addChild();
+      const index = current.document.nodes.filter((n) => n.parentId === node.parentId && n.order < node.order).length + 1;
+      const result = track(accept(history.execute({ type: 'node.addChild', parentId: node.parentId, index, label: 'New idea' }), true, true));
+      if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
+      return result;
+    },
     deleteSelected() {
       const node = current.document.nodes.find((n) => n.id === selectedId);
       const result = track(accept(history.execute({ type: 'node.deleteSubtree', nodeId: selectedId })));
