@@ -72,12 +72,14 @@ function* clearOverlaps(R, count, shouldYield) {
 // Built in steps: the generator yields whenever shouldYield() says the short slice is used up, so a big map never holds the page.
 // Each card and arrow is one line of JSON, turned into bytes in small pieces as it is written (one big pile of strings handed to the Blob at the end held the page 44 ms at 50,000 topics).
 // Card boxes live in one number array and card text is made again when it is written, so almost nothing stays alive between slices (that kept the browser's memory cleanup short).
-function* canvasGenerator(view, shouldYield) {
+function* canvasGenerator(view, shouldYield, asBlobs) {
   const boxes = view.boxes; if (!view.nodes || !boxes) return { ok: false, message: 'There is no map to export.' };
   const quotes = new Map();
   for (const q of view.quotes) { const list = quotes.get(q.sourceId) ?? []; list.push(q); quotes.set(q.sourceId, list); }
-  const pair = SIDES[view.direction], parts = [], keep = (bytes) => parts.push(bytes), encoder = new TextEncoder(); let count = 0, buffer = '', grew = 0;
+  const pair = SIDES[view.direction], parts = [], encoder = new TextEncoder(); let group = [], groupSize = 0, count = 0, buffer = '', grew = 0;
   const emit = (text) => { buffer += text; if (buffer.length > 24000) { keep(encoder.encode(buffer)); buffer = ''; } };
+  // asBlobs: every 1 MB of bytes is wrapped in a Blob as it is written, so the last step only joins about 15 Blobs (a 15 MB copy at the end held WebKitGTK 17 to 22 ms).
+  function keep(bytes) { if (!asBlobs) { parts.push(bytes); return; } group.push(bytes); groupSize += bytes.length; if (groupSize > 1048576) { parts.push(new Blob(group)); group = []; groupSize = 0; } }
   const textOf = (n) => { const info = view.item(n.id) ?? {}; return cardText({ id: n.id, kind: info.kind ?? 'idea', text: n.label, note: info.note, status: info.status }, quotes); };
   const R = new Int32Array(4 * view.nodes.length), at = new Map(); let cards = 0;
   for (const n of view.nodes) { // 1. how big each card must be
@@ -121,11 +123,11 @@ function* canvasGenerator(view, shouldYield) {
     edgeTo(id, r.sourceId, r.targetId, false, extra);
     if (shouldYield()) yield;
   }
-  emit('\n]\n}\n'); keep(encoder.encode(buffer));
+  emit('\n]\n}\n'); keep(encoder.encode(buffer)); if (asBlobs && group.length) parts.push(new Blob(group));
   return { ok: true, parts, skipped, nodes, edges: count, grew };
 }
 
-export function jsonCanvasSteps(view, shouldYield) { return canvasGenerator(view, shouldYield); }
+export function jsonCanvasSteps(view, shouldYield, asBlobs = false) { return canvasGenerator(view, shouldYield, asBlobs); }
 
 /** Whole export at once (small maps and tests). Returns { ok, text, skipped, nodes, edges } or { ok: false, message }. */
 export function toJsonCanvas(view) {

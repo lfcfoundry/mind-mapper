@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toJsonCanvas as exportView, viewFromModel, viewFromEditor, canvasFileNameFor } from '../src/js/export/json-canvas.js';
+import { jsonCanvasSteps, toJsonCanvas as exportView, viewFromModel, viewFromEditor, canvasFileNameFor } from '../src/js/export/json-canvas.js';
 
 const toJsonCanvas = (m, l) => (m && l ? exportView(viewFromModel(m, l)) : exportView({ nodes: null }));
 const model = () => ({ document: { id: 'm', title: 'Plan', rootId: 'r',
@@ -96,4 +96,11 @@ test('a card is sized for the words it carries, and no two cards overlap', () =>
     for (let i = 0; i < c.nodes.length; i++) for (let j = i + 1; j < c.nodes.length; j++) assert.ok(!overlap(c.nodes[i], c.nodes[j]), `${c.nodes[i].id} and ${c.nodes[j].id} overlap in ${direction}`);
   }
   assert.ok(cardHeightFor('Go by train\n\nClaim · status: open\n\nCheaper than flying', 252) >= 5 * 22 + 28);
+});
+
+test('written as Blobs (the page way), the file is the same as the plain way', async () => {
+  const view = viewFromModel(model(), layout()), plain = exportView(view);
+  const steps = jsonCanvasSteps(view, () => true, true); let r = steps.next(); while (!r.done) r = steps.next(); // yields at every step
+  assert.ok(r.value.ok); assert.ok(r.value.parts.every((p) => p instanceof Blob));
+  assert.equal(await new Blob(r.value.parts).text(), plain.text);
 });
