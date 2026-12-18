@@ -1,9 +1,10 @@
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, outlinePage } from './browser/controller.js';
 import { FONT, measureLabel } from './browser/measurement.js';
-import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
+import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, writeAutosave, writeAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
+import { layoutTreeAsync } from './layout/layout.js';
 import { renderMap, renderMapSteps } from './browser/renderer.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
 import { worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
@@ -23,20 +24,20 @@ function nextId() { let id; do id = `node-${++sequence}`; while (usedIds.has(id)
 let widths = new Map();
 function measureCached(text) { let w = widths.get(text); if (w === undefined) { if (widths.size > 50000) widths = new Map(); w = measureContext.measureText(text).width; widths.set(text, w); } return w; }
 // Big files: measure labels in short steps (about 4 ms each) so the page stays responsive; the editor then finds every width ready.
-let premeasured = null, premeasuredFor = null;
+let premeasured = null, premeasuredFor = null, precomputedLayout = null;
 async function premeasure(doc) {
-  premeasured = null; premeasuredFor = null; const nodes = doc.document.nodes; if (nodes.length < 400) return;
+  premeasured = null; premeasuredFor = null; precomputedLayout = null; const nodes = doc.document.nodes; if (nodes.length < 400) return;
   const sizes = new Map(); let start = performance.now();
   for (const node of nodes) {
     sizes.set(node.id, { label: node.label, ...measureLabel(node.label, measureCached) });
-    if (performance.now() - start > 4) { await new Promise((r) => setTimeout(r)); start = performance.now(); }
+    if (performance.now() - start > 4) { await nextTask(); start = performance.now(); }
   }
-  premeasured = sizes; premeasuredFor = doc;
+  premeasured = sizes; premeasuredFor = doc; precomputedLayout = await layoutTreeAsync(doc, sizes, 'left-to-right', nextTask);
 }
 function makeEditor(loaded) {
   const doc = loaded.document;
   usedIds = new Set(doc.document.nodes.map((n) => n.id).concat(doc.document.relationships.map((r) => r.id)));
-  return createEditor(doc, measureCached, nextId, { trustCandidate: true, trustInitial: true }, loaded.sidecar, loaded.document === premeasuredFor ? premeasured : null);
+  return createEditor(doc, measureCached, nextId, { trustCandidate: true, trustInitial: true }, loaded.sidecar, loaded.document === premeasuredFor ? premeasured : null, loaded.document === premeasuredFor ? precomputedLayout : null);
 }
 let storage = null;
 try { storage = window.localStorage; } catch { /* restricted browser context; file save remains available */ }
@@ -72,18 +73,22 @@ function markChanged() {
   $('save-note').textContent = storage ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
   clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 400);
 }
-const nextTask = () => new Promise((r) => setTimeout(r));
+// A message task: no 4 ms timer delay between slices, and input events still get their turn between them.
+const taskChannel = new MessageChannel(), taskWaiting = [];
+taskChannel.port1.onmessage = () => { taskWaiting.shift()?.(); };
+const nextTask = () => new Promise((r) => { taskWaiting.push(r); taskChannel.port2.postMessage(0); });
 function replaceMap(loaded, message, built) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
   editor = built || makeEditor(loaded); page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
   const revisionNow = documentRevision;
-  const saveNow = () => {
+  const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
+  const saveNow = async () => {
     if (documentRevision !== revisionNow) return; // an edit or a newer map came first; its own autosave covers it
-    const saved = writeAutosave(storage, loaded.model);
+    const saved = big ? await writeAutosaveAsync(storage, loaded.model, nextTask) : writeAutosave(storage, loaded.model);
+    if (big && documentRevision !== revisionNow) return;
     $('save-note').textContent = saved ? 'Autosaved in this browser' : storage ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
     if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
   };
-  const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
   if (big) $('save-note').textContent = 'Autosave pending'; else saveNow();
   view = fitView(editor.layout.bounds, size.width, size.height);
   openedBig = loaded.document.document.nodes.length >= 5000;
@@ -377,12 +382,13 @@ function placeMoreMenu() {
 function refreshExtras() {
   if (!ready) return;
   if (!calm) {
-    const ids = Object.keys(editor.layout.nodesById);
-    if (knownIds && ids.some((id) => !knownIds.has(id)) && knownIds !== null) for (const id of ids) if (!knownIds.has(id)) enterAt.set(id, performance.now());
-    knownIds = new Set(ids);
+    const nodes = editor.layout.nodesById; // the previous layout's table is kept as the "known" set: no 50,000-entry copy per update
+    if (knownIds) for (const id in nodes) if (!(id in knownIds)) enterAt.set(id, performance.now());
+    knownIds = nodes;
   }
   {
-    const show = Object.keys(editor.layout.nodesById).length === 1 && !editor.editing;
+    let count = 0; for (const id in editor.layout.nodesById) if (++count > 1) break;
+    const show = count === 1 && !editor.editing;
     $('welcome').hidden = !show;
     if (show && size && size.width) { // keep the center topic clear of the card: center it in the space above the card
       const node = editor.layout.nodesById[editor.rootId], free = size.height - $('welcome').firstElementChild.offsetHeight - 28;

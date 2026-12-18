@@ -21,7 +21,7 @@ export function outlinePage(ordered, selectedId, page, pageSize, followSelection
   return Math.max(0, Math.min(requested, Math.ceil(ordered.length / pageSize) - 1));
 }
 const TYPED_LABEL = new Set(['supports', 'contradicts', 'causes']);
-export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map(), quotes: [] }, premeasured = null) {
+export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map(), quotes: [] }, premeasured = null, precomputed = null) {
   sidecar.quotes ??= [];
   // One undo order for tree edits (kept in the command history) and studio edits (kind, note, status, quotes), which only touch the sidecar.
   const order = [], redoOrder = [];
@@ -64,7 +64,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     }
     return result;
   }
-  relayout();
+  if (precomputed && precomputed.result.ok) { treeCache = precomputed.tree; layout = precomputed.result.layout; generation += 1; } else relayout(); // precomputed: a big file's layout already worked out in short steps
   return {
     get document() { return history.getDocument(); }, get model() { return fold(current, sidecar); }, get layout() { return layout; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
     get selectedId() { return selectedId; }, get editing() { return editing && { ...editing }; },

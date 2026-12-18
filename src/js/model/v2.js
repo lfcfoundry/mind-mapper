@@ -188,6 +188,23 @@ export function serializeV2(model, trusted = false) {
   return { ok: true, json: JSON.stringify(out, null, 2), errors: [] };
 }
 
+/** Autosave text for a big map, built in slices (yieldTask is awaited between them). Compact JSON with the same fields and order as serializeV2; readers parse it the same way. */
+export function serializeAutosaveAsync(model, yieldTask) {
+  return (async () => {
+    const d = model.document;
+    const pick = (list, make) => list.map(make);
+    const parts = [];
+    const chunked = async (list, make) => { const out = []; for (let i = 0; i < list.length; i += 4000) { out.push(JSON.stringify(list.slice(i, i + 4000).map(make)).slice(1, -1)); if (i + 4000 < list.length) await yieldTask(); } return out.filter(Boolean).join(","); };
+    const items = await chunked(d.items, (it) => { const o = { id: it.id, kind: it.kind, text: it.text }; if (it.note !== undefined) o.note = it.note; if (it.status !== undefined) o.status = it.status; return o; });
+    await yieldTask();
+    const links = await chunked(d.links, (lk) => { const o = { id: lk.id, from: lk.from, to: lk.to, type: lk.type }; if (lk.order !== undefined) o.order = lk.order; if (lk.label !== undefined) o.label = lk.label; if (lk.direction !== undefined) o.direction = lk.direction; return o; });
+    const head = JSON.stringify({ format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items: [], links: [] } });
+    let text = head.replace('"items":[],"links":[]', () => '"items":[' + items + '],"links":[' + links + ']');
+    if (d.quotes?.length) { const q = JSON.stringify(d.quotes.map((x) => { const o = { id: x.id, sourceId: x.sourceId, text: x.text }; if (x.where !== undefined) o.where = x.where; return o; })); text = text.slice(0, -2) + ',"quotes":' + q + '}}'; }
+    return text;
+  })();
+}
+
 /** Write a version 1 file when nothing would be lost (only ideas; contains and related links). */
 export function toV1IfLossless(model) {
   const { document, sidecar } = project(model);
