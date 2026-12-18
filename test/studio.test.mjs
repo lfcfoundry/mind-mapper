@@ -34,3 +34,10 @@ test('linking an item to itself or twice is refused with a plain message', () =>
   assert.ok(e.addLink('c1', 'c2', 'supports').ok); const again = e.addLink('c1', 'c2', 'supports'); assert.equal(again.ok, false);
   assert.equal(e.addLink('c1', 'c2', 'contains').ok, false);
 });
+test('typed-link list is kept across renames and new topics, and rebuilt after deletes, undo and link edits', () => {
+  const e = make(); e.addLink('i1', 'c1', 'supports'); const first = e.crossLinks;
+  e.select('c2'); e.addChild(); e.beginEdit(); e.commitEdit('child'); assert.equal(e.crossLinks, first);
+  e.select('i1'); e.deleteSelected(); const afterDelete = e.crossLinks; assert.equal(afterDelete.length, 0);
+  e.undo(); assert.equal(e.crossLinks.length, 1);
+  e.removeLink(e.crossLinks[0].id); assert.equal(e.crossLinks.length, 0);
+});

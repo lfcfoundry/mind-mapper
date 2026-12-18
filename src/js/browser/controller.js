@@ -20,6 +20,7 @@ export function outlinePage(ordered, selectedId, page, pageSize, followSelection
   const requested = followSelection && index >= 0 ? Math.floor(index / pageSize) : page;
   return Math.max(0, Math.min(requested, Math.ceil(ordered.length / pageSize) - 1));
 }
+const TYPED_LABEL = new Set(['supports', 'contradicts', 'causes']);
 export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map(), quotes: [] }) {
   sidecar.quotes ??= [];
   // One undo order for tree edits (kept in the command history) and studio edits (kind, note, status, quotes), which only touch the sidecar.
@@ -46,7 +47,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(' '));
     layout = result.layout; generation += 1;
   }
-  let metaVersion = 0, linkCache = null;
+  let metaVersion = 0, linkCache = null, linkEpoch = 0;
   function track(result) { if (result.ok && result.changed) { order.push({ t: 'tree' }); redoOrder.length = 0; } return result; }
   function meta(mutate) { const before = snap(); mutate(); order.push({ t: 'meta', before }); redoOrder.length = 0; metaVersion += 1; return { ok: true, changed: true }; }
   function setField(id, field, text, max) {
@@ -54,8 +55,9 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     if (typeof text !== 'string' || [...text].length > max) return { ok: false, error: { message: field + ' is too long.' } };
     return meta(() => { const cur = { ...(sidecar.items.get(id) ?? { kind: 'idea' }) }; if (text.trim() === '') delete cur[field]; else cur[field] = text; sidecar.items.set(id, cur); });
   }
-  function accept(result, structural = true) {
+  function accept(result, structural = true, keepLinks = false) {
     if (result.ok && result.changed) {
+      if (!keepLinks) linkEpoch += 1; // renames and new topics never touch links, so the typed-link list is kept for them
       current = result.document;
       if (!current.document.nodes.some((n) => n.id === selectedId)) selectedId = current.document.rootId;
       relayout(structural);
@@ -81,14 +83,14 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     },
     commitEdit(label) {
       if (!editing) return { ok: false, error: { message: 'No label is being edited.' } };
-      const result = track(accept(history.execute({ type: 'node.rename', nodeId: editing.id, label }), false));
+      const result = track(accept(history.execute({ type: 'node.rename', nodeId: editing.id, label }), false, true));
       if (result.ok) editing = null;
       return result;
     },
     cancelEdit() { editing = null; },
     addChild() {
       if (!selectedId) return { ok: false, error: { message: 'Select a parent node first.' } };
-      const result = track(accept(history.execute({ type: 'node.addChild', parentId: selectedId, label: 'New idea' })));
+      const result = track(accept(history.execute({ type: 'node.addChild', parentId: selectedId, label: 'New idea' }), true, true));
       if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
       return result;
     },
@@ -111,13 +113,14 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       if (top.t === 'tree') return accept(history.redo());
       restore(top.after); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
     },
+    kindOf(id) { return sidecar.items.get(id)?.kind ?? 'idea'; }, // no allocation: the map draw asks this for every visible topic
     itemInfo(id) { const s = sidecar.items.get(id); return { kind: s?.kind ?? 'idea', note: s?.note ?? '', status: s?.status ?? '' }; },
     get quotes() { return sidecar.quotes.filter((q) => current.document.nodes.some((n) => n.id === q.sourceId)); },
     // Typed links (everything except contains) as { id, from, to, type, label, directed }, in file order.
     get crossLinks() {
-      if (linkCache && linkCache.doc === current && linkCache.meta === metaVersion) return linkCache.list;
-      const list = current.document.relationships.map((r) => { const s = sidecar.links.get(r.id); return { id: r.id, from: r.sourceId, to: r.targetId, type: s ? s.type : (['supports', 'contradicts', 'causes'].includes(r.label) ? r.label : 'related'), label: r.label, directed: r.direction === 'directed' }; });
-      linkCache = { doc: current, meta: metaVersion, list }; return list;
+      if (linkCache && linkCache.epoch === linkEpoch && linkCache.meta === metaVersion) return linkCache.list;
+      const list = current.document.relationships.map((r) => { const s = sidecar.links.get(r.id); return { id: r.id, from: r.sourceId, to: r.targetId, type: s ? s.type : (TYPED_LABEL.has(r.label) ? r.label : 'related'), label: r.label, directed: r.direction === 'directed' }; });
+      linkCache = { epoch: linkEpoch, meta: metaVersion, list }; return list;
     },
     get studioVersion() { return generation * 100000 + metaVersion; },
     // Studio edits (kinds, notes, statuses, quotes, typed links). Each returns { ok, ... } and is one undo step.
