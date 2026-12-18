@@ -21,7 +21,7 @@ export function outlinePage(ordered, selectedId, page, pageSize, followSelection
   return Math.max(0, Math.min(requested, Math.ceil(ordered.length / pageSize) - 1));
 }
 const TYPED_LABEL = new Set(['supports', 'contradicts', 'causes']);
-export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map(), quotes: [] }) {
+export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map(), quotes: [] }, premeasured = null) {
   sidecar.quotes ??= [];
   // One undo order for tree edits (kept in the command history) and studio edits (kind, note, status, quotes), which only touch the sidecar.
   const order = [], redoOrder = [];
@@ -31,7 +31,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
   const history = createCommandHistory(document, { idFactory, ...historyOptions });
   let current = history.getDocument(), selectedId = current.document.rootId, editing = null, mode = 'left-to-right';
   let layout, generation = 0;
-  const measurements = new Map();
+  const measurements = premeasured || new Map(); // premeasured: label sizes a big file's open already worked out in short steps
   let treeCache = null; // tree shape is reused for renames and layout switches; any structural change drops it
   function relayout(structural = true) {
     if (structural || !treeCache) treeCache = prepareLayoutTree(current);

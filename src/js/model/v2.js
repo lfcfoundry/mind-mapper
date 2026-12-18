@@ -4,7 +4,7 @@
 // The tree rules, limits and tree commands are the proven 0.3.0 ones: this file projects the tree and the cross-links
 // into the v1 shape for them, and folds the result back. Old version 1 files convert on open, without asking.
 import { DOCUMENT_FORMAT } from "./schema.js";
-import { validateDocument } from "./validate.js";
+import { validateDocument, validateDocumentAsync } from "./validate.js";
 
 export const SCHEMA_VERSION_2 = 2;
 export const ITEM_KINDS = Object.freeze(["idea", "claim", "question", "source"]);
@@ -167,7 +167,7 @@ export function parseAnyMapAsync(json, yieldTask) {
   let value; try { value = JSON.parse(json); } catch { return parseAnyMap(json); }
   if (!(isRecord(value) && value.schemaVersion === 1)) return parseAnyMap(json);
   await yieldTask();
-  const v1 = validateDocument(value); if (!v1.valid) return { ok: false, errors: v1.errors };
+  const v1 = await validateDocumentAsync(value, yieldTask); if (!v1.valid) return { ok: false, errors: v1.errors };
   await yieldTask();
   const model = fromV1(value);
   await yieldTask();

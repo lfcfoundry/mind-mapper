@@ -1,6 +1,6 @@
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, outlinePage } from './browser/controller.js';
-import { FONT } from './browser/measurement.js';
+import { FONT, measureLabel } from './browser/measurement.js';
 import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
@@ -23,18 +23,20 @@ function nextId() { let id; do id = `node-${++sequence}`; while (usedIds.has(id)
 let widths = new Map();
 function measureCached(text) { let w = widths.get(text); if (w === undefined) { if (widths.size > 50000) widths = new Map(); w = measureContext.measureText(text).width; widths.set(text, w); } return w; }
 // Big files: measure labels in short steps (about 4 ms each) so the page stays responsive; the editor then finds every width ready.
+let premeasured = null, premeasuredFor = null;
 async function premeasure(doc) {
-  const nodes = doc.document.nodes; if (nodes.length < 400) return;
-  let start = performance.now();
+  premeasured = null; premeasuredFor = null; const nodes = doc.document.nodes; if (nodes.length < 400) return;
+  const sizes = new Map(); let start = performance.now();
   for (const node of nodes) {
-    for (const paragraph of node.label.split('\n')) if (paragraph.length < 40) measureCached(paragraph);
+    sizes.set(node.id, { label: node.label, ...measureLabel(node.label, measureCached) });
     if (performance.now() - start > 4) { await new Promise((r) => setTimeout(r)); start = performance.now(); }
   }
+  premeasured = sizes; premeasuredFor = doc;
 }
 function makeEditor(loaded) {
   const doc = loaded.document;
   usedIds = new Set(doc.document.nodes.map((n) => n.id).concat(doc.document.relationships.map((r) => r.id)));
-  return createEditor(doc, measureCached, nextId, { trustCandidate: true, trustInitial: true }, loaded.sidecar);
+  return createEditor(doc, measureCached, nextId, { trustCandidate: true, trustInitial: true }, loaded.sidecar, loaded.document === premeasuredFor ? premeasured : null);
 }
 let storage = null;
 try { storage = window.localStorage; } catch { /* restricted browser context; file save remains available */ }
@@ -84,7 +86,7 @@ function replaceMap(loaded, message, built) {
   const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
   if (big) $('save-note').textContent = 'Autosave pending'; else saveNow();
   view = fitView(editor.layout.bounds, size.width, size.height);
-  openedBig = loaded.document.document.nodes.length >= 20000;
+  openedBig = loaded.document.document.nodes.length >= 5000;
   update(); announce(message);
   if (big) setTimeout(saveNow);
 }

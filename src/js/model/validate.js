@@ -436,11 +436,11 @@ function validateRelationships(relationships, nodes, documentId, errors) {
   });
 }
 
-export function validateDocument(value) {
+function validateHead(value) {
   const errors = [];
   if (!isRecord(value)) {
     addError(errors, "DOCUMENT_INVALID", "$", "Document must be a JSON object.");
-    return { valid: false, errors };
+    return { done: { valid: false, errors } };
   }
   checkFields(value, ["format", "schemaVersion", "document"], "$", errors);
   if (value.format !== DOCUMENT_FORMAT) {
@@ -459,12 +459,12 @@ export function validateDocument(value) {
     );
   }
   if (value.schemaVersion !== SCHEMA_VERSION) {
-    return { valid: false, errors };
+    return { done: { valid: false, errors } };
   }
 
   if (!isRecord(value.document)) {
     addError(errors, "DOCUMENT_BODY_INVALID", "$.document", "Document body must be an object.");
-    return { valid: false, errors };
+    return { done: { valid: false, errors } };
   }
 
   const document = value.document;
@@ -490,7 +490,24 @@ export function validateDocument(value) {
     addError(errors, "ROOT_ID_INVALID", "$.document.rootId", "Root ID must be a valid identifier.");
   }
 
+  return { errors, document };
+}
+
+export function validateDocument(value) {
+  const h = validateHead(value); if (h.done) return h.done;
+  const { errors, document } = h;
   const nodes = validateNodes(document.nodes, document.id, document.rootId, errors);
   validateRelationships(document.relationships, nodes, document.id, errors);
   return { valid: errors.length === 0, errors };
+}
+
+// Same result as validateDocument; yieldTask is awaited between the big steps so a large file is checked in separate tasks.
+export function validateDocumentAsync(value, yieldTask) {
+  return (async () => {
+    const h = validateHead(value); if (h.done) return h.done;
+    const { errors, document } = h; await yieldTask();
+    const nodes = validateNodes(document.nodes, document.id, document.rootId, errors); await yieldTask();
+    validateRelationships(document.relationships, nodes, document.id, errors);
+    return { valid: errors.length === 0, errors };
+  })();
 }
