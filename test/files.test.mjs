@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createDocument } from '../src/js/model/create.js';
+import { newMapV2 } from '../src/js/model/v2.js';
 import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, AUTOSAVE_KEY } from '../src/js/browser/files.js';
 
-const doc = () => createDocument({ id: 'm', rootId: 'root', rootLabel: 'Root', title: 'Trip plan' });
+const doc = () => newMapV2({ id: 'm', rootId: 'root', rootLabel: 'Root', title: 'Trip plan' });
 const fakeStorage = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
 
 test('file names are safe and never empty', () => {
@@ -15,7 +15,7 @@ test('file names are safe and never empty', () => {
 test('save then open round-trips the document', () => {
   const out = toFileText(doc()); assert.ok(out.ok);
   const back = loadFromText(out.text); assert.ok(back.ok);
-  assert.deepEqual(back.document, doc());
+  assert.deepEqual(back.model, doc());
 });
 test('bad files give plain-words errors', () => {
   for (const text of ['', '   ', 'not json', '{"format":"other"}']) {
@@ -24,7 +24,7 @@ test('bad files give plain-words errors', () => {
 });
 test('autosave round-trips and tolerates missing or broken storage', () => {
   const s = fakeStorage(); assert.equal(readAutosave(s), null);
-  assert.ok(writeAutosave(s, doc())); assert.deepEqual(readAutosave(s).document, doc());
+  assert.ok(writeAutosave(s, doc())); assert.deepEqual(readAutosave(s).model, doc());
   s.setItem(AUTOSAVE_KEY, 'garbage'); assert.equal(readAutosave(s).ok, false);
   const broken = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } };
   assert.equal(readAutosave(broken), null); assert.equal(writeAutosave(broken, doc()), false);

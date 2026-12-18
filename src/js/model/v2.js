@@ -1,0 +1,159 @@
+// Mind Mapper file version 2 (schemaVersion 2 of format lfcfoundry.mindmap).
+// A map is one set of items (idea, claim, question, source) joined by typed links.
+// "contains" links are the mind map's tree (one home branch per item); every other link type is drawn on top.
+// The tree rules, limits and tree commands are the proven 0.3.0 ones: this file projects the tree and the cross-links
+// into the v1 shape for them, and folds the result back. Old version 1 files convert on open, without asking.
+import { DOCUMENT_FORMAT } from "./schema.js";
+import { validateDocument } from "./validate.js";
+
+export const SCHEMA_VERSION_2 = 2;
+export const ITEM_KINDS = Object.freeze(["idea", "claim", "question", "source"]);
+export const LINK_TYPES = Object.freeze(["contains", "related", "supports", "contradicts", "causes"]);
+const TYPED_WORDS = ["supports", "contradicts", "causes"];
+const DOC_FIELDS = ["id", "title", "rootId", "items", "links"];
+const ITEM_FIELDS = ["id", "kind", "text", "note", "status"];
+const LINK_FIELDS = ["id", "from", "to", "type", "order", "label", "direction"];
+const NOTE_MAX = 10_000, STATUS_MAX = 64;
+
+const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const cpLength = (s) => { let n = 0; for (const _c of s) n += 1; return n; };
+const err = (code, path, message) => ({ code, path, message });
+
+/** Validate a version 2 document. Returns { valid, errors }. Nothing is repaired. */
+export function validateV2(value) { const r = checkV2(value); return { valid: r.valid, errors: r.errors }; }
+
+// Same as validateV2, and hands back the projection it had to build so callers need not build it twice.
+function checkV2(value) {
+  const errors = [];
+  if (!isRecord(value)) return { valid: false, errors: [err("DOCUMENT_NOT_OBJECT", "$", "Document must be an object.")] };
+  if (value.format !== DOCUMENT_FORMAT) errors.push(err("FORMAT_INVALID", "$.format", "Format must be lfcfoundry.mindmap."));
+  if (value.schemaVersion !== SCHEMA_VERSION_2) errors.push(err("SCHEMA_VERSION_UNSUPPORTED", "$.schemaVersion", "Schema version must be 2."));
+  for (const key of Object.keys(value)) if (!["format", "schemaVersion", "document"].includes(key)) errors.push(err("FIELD_UNKNOWN", "$." + key, "Unknown field."));
+  const doc = value.document;
+  if (!isRecord(doc)) { errors.push(err("DOCUMENT_BODY_INVALID", "$.document", "Document body must be an object.")); return { valid: false, errors }; }
+  for (const key of Object.keys(doc)) if (!DOC_FIELDS.includes(key)) errors.push(err("FIELD_UNKNOWN", "$.document." + key, "Unknown field."));
+  if (!Array.isArray(doc.items) || !Array.isArray(doc.links)) { errors.push(err("LIST_INVALID", "$.document", "items and links must be lists.")); return { valid: false, errors }; }
+  doc.items.forEach((it, i) => {
+    const path = `$.document.items[${i}]`;
+    if (!isRecord(it)) { errors.push(err("ITEM_INVALID", path, "Item must be an object.")); return; }
+    for (const key of Object.keys(it)) if (!ITEM_FIELDS.includes(key)) errors.push(err("FIELD_UNKNOWN", path + "." + key, "Unknown field."));
+    if (!ITEM_KINDS.includes(it.kind)) errors.push(err("ITEM_KIND_INVALID", path + ".kind", "Item kind must be idea, claim, question or source."));
+    if (it.note !== undefined && (typeof it.note !== "string" || cpLength(it.note) > NOTE_MAX)) errors.push(err("ITEM_NOTE_INVALID", path + ".note", "Note must be text of at most 10,000 characters."));
+    if (it.status !== undefined && (typeof it.status !== "string" || it.status.trim() === "" || cpLength(it.status) > STATUS_MAX)) errors.push(err("ITEM_STATUS_INVALID", path + ".status", "Status must be short non-blank text."));
+  });
+  const itemIds = new Set(doc.items.filter(isRecord).map((it) => it.id));
+  const inbound = new Map();
+  doc.links.forEach((lk, i) => {
+    const path = `$.document.links[${i}]`;
+    if (!isRecord(lk)) { errors.push(err("LINK_INVALID", path, "Link must be an object.")); return; }
+    for (const key of Object.keys(lk)) if (!LINK_FIELDS.includes(key)) errors.push(err("FIELD_UNKNOWN", path + "." + key, "Unknown field."));
+    if (!LINK_TYPES.includes(lk.type)) { errors.push(err("LINK_TYPE_INVALID", path + ".type", "Link type is not supported.")); return; }
+    if (!itemIds.has(lk.from) || !itemIds.has(lk.to)) errors.push(err("LINK_END_MISSING", path, "Link must join two existing items."));
+    if (lk.type === "contains") {
+      if (!Number.isInteger(lk.order) || lk.order < 0) errors.push(err("LINK_ORDER_INVALID", path + ".order", "A contains link needs a whole-number order."));
+      if (lk.label !== undefined || lk.direction !== undefined) errors.push(err("LINK_FIELD_NOT_ALLOWED", path, "A contains link has no label or direction."));
+      inbound.set(lk.to, (inbound.get(lk.to) ?? 0) + 1);
+    } else if (lk.order !== undefined) errors.push(err("LINK_FIELD_NOT_ALLOWED", path + ".order", "Only contains links have an order."));
+  });
+  for (const it of doc.items) if (isRecord(it) && it.id !== doc.rootId && inbound.get(it.id) !== 1) errors.push(err("HOME_BRANCH_INVALID", "$.document.items", "Every item except the center needs exactly one contains link into it."));
+  if (inbound.get(doc.rootId)) errors.push(err("ROOT_HAS_PARENT", "$.document.rootId", "The center item cannot be contained by another item."));
+  if (errors.length) return { valid: false, errors };
+  // Tree rules (cycles, reachability, sibling order, limits, ids, label sizes) are the 0.3.0 checks on the projection.
+  const projected = project(value), v1 = validateDocument(projected.document);
+  return v1.valid ? { valid: true, errors: [], projected } : { valid: false, errors: v1.errors };
+}
+
+/** Version 2 document -> { document: v1 shape for the tree engine, sidecar: what v1 cannot hold }. */
+export function project(model) {
+  const d = model.document, parent = new Map(), order = new Map(), homeLink = new Map();
+  const side = { items: new Map(), links: new Map(), homes: new Map() };
+  for (const lk of d.links) if (lk.type === "contains") { parent.set(lk.to, lk.from); order.set(lk.to, lk.order); homeLink.set(lk.to, lk.id); }
+  const nodes = d.items.map((it) => {
+    const extra = {}; if (it.note !== undefined) extra.note = it.note; if (it.status !== undefined) extra.status = it.status;
+    side.items.set(it.id, { kind: it.kind, ...extra });
+    return { id: it.id, parentId: it.id === d.rootId ? null : (parent.get(it.id) ?? null), order: it.id === d.rootId ? 0 : (order.get(it.id) ?? 0), label: it.text };
+  });
+  const relationships = [];
+  for (const lk of d.links) {
+    if (lk.type === "contains") continue;
+    side.links.set(lk.id, { type: lk.type, label: lk.label, direction: lk.direction });
+    relationships.push({ id: lk.id, sourceId: lk.from, targetId: lk.to, direction: lk.direction ?? "directed", label: lk.label ?? lk.type });
+  }
+  for (const [child, id] of homeLink) side.homes.set(child, id);
+  return { document: { format: DOCUMENT_FORMAT, schemaVersion: 1, document: { id: d.id, title: d.title, rootId: d.rootId, nodes, relationships } }, sidecar: side };
+}
+
+/** Version 1 file -> version 2 model + its sidecar. Labels exactly equal to supports, contradicts or causes become that link type. */
+export function fromV1(v1) {
+  const d = v1.document, taken = new Set([d.id, ...d.nodes.map((n) => n.id), ...d.relationships.map((r) => r.id)]);
+  const homeId = (child) => { let id = "contains-" + child; while (taken.has(id)) id += "-"; taken.add(id); return id; };
+  const items = d.nodes.map((n) => ({ id: n.id, kind: "idea", text: n.label }));
+  const links = [];
+  for (const n of d.nodes) if (n.parentId !== null) links.push({ id: homeId(n.id), from: n.parentId, to: n.id, type: "contains", order: n.order });
+  for (const r of d.relationships) {
+    const type = TYPED_WORDS.includes(r.label) ? r.label : "related";
+    links.push({ id: r.id, from: r.sourceId, to: r.targetId, type, label: r.label, direction: r.direction });
+  }
+  return { format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } };
+}
+
+/** Fold a (possibly edited) v1 tree document back into version 2, keeping kinds, notes, statuses and link types by id. */
+export function fold(v1, sidecar) {
+  const d = v1.document, taken = new Set([d.id, ...d.nodes.map((n) => n.id), ...d.relationships.map((r) => r.id)]);
+  const items = d.nodes.map((n) => { const s = sidecar.items.get(n.id); const it = { id: n.id, kind: s ? s.kind : "idea", text: n.label }; if (s?.note !== undefined) it.note = s.note; if (s?.status !== undefined) it.status = s.status; return it; });
+  const used = new Set([...sidecar.homes.values()].filter((id) => taken.has(id) === false));
+  const links = [];
+  for (const n of d.nodes) {
+    if (n.parentId === null) continue;
+    let id = sidecar.homes.get(n.id);
+    if (!id || taken.has(id)) { id = "contains-" + n.id; while (taken.has(id) || used.has(id)) id += "-"; }
+    used.add(id); sidecar.homes.set(n.id, id);
+    links.push({ id, from: n.parentId, to: n.id, type: "contains", order: n.order });
+  }
+  for (const r of d.relationships) {
+    const s = sidecar.links.get(r.id); const lk = { id: r.id, from: r.sourceId, to: r.targetId, type: s ? s.type : (TYPED_WORDS.includes(r.label) ? r.label : "related") };
+    const label = s ? s.label : r.label; if (label !== undefined) lk.label = label;
+    const direction = s ? s.direction : r.direction; if (direction !== undefined) lk.direction = direction;
+    links.push(lk);
+  }
+  return { format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } };
+}
+
+export function newMapV2(options = {}) {
+  const rootId = options.rootId ?? "root";
+  return { format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: options.id ?? "map", title: options.title ?? "Untitled map", rootId, items: [{ id: rootId, kind: "idea", text: options.rootLabel ?? "Central topic" }], links: [] } };
+}
+
+/** Read file text of either version. Returns { ok, model, document (v1 tree shape), sidecar, converted } or { ok:false, errors }. */
+export function parseAnyMap(json) {
+  if (typeof json !== "string") return { ok: false, errors: [err("JSON_INPUT_INVALID", "$", "JSON input must be a string.")] };
+  let value; try { value = JSON.parse(json); } catch (e) { return { ok: false, errors: [err("MALFORMED_JSON", "$", e instanceof Error ? e.message : "JSON could not be parsed.")] }; }
+  let model = value, converted = false;
+  if (isRecord(value) && value.schemaVersion === 1) {
+    const v1 = validateDocument(value); if (!v1.valid) return { ok: false, errors: v1.errors };
+    // fromV1 builds a valid version 2 document from a valid version 1 one, so the version 1 check above is the whole check.
+    model = fromV1(value); converted = true;
+    const { document, sidecar } = project(model);
+    return { ok: true, model, document, sidecar, converted };
+  }
+  const v = checkV2(model); if (!v.valid) return { ok: false, errors: v.errors };
+  return { ok: true, model, document: v.projected.document, sidecar: v.projected.sidecar, converted };
+}
+
+/** Version 2 text. Always canonical: items, then contains links, then other links. */
+export function serializeV2(model, trusted = false) {
+  // trusted: the model came from an editor whose every change was already checked (autosave); Save file still checks everything.
+  if (!trusted) { const v = validateV2(model); if (!v.valid) return { ok: false, json: null, errors: v.errors }; }
+  const d = model.document;
+  const items = d.items.map((it) => { const o = { id: it.id, kind: it.kind, text: it.text }; if (it.note !== undefined) o.note = it.note; if (it.status !== undefined) o.status = it.status; return o; });
+  const links = d.links.map((lk) => { const o = { id: lk.id, from: lk.from, to: lk.to, type: lk.type }; if (lk.order !== undefined) o.order = lk.order; if (lk.label !== undefined) o.label = lk.label; if (lk.direction !== undefined) o.direction = lk.direction; return o; });
+  return { ok: true, json: JSON.stringify({ format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } }, null, 2), errors: [] };
+}
+
+/** Write a version 1 file when nothing would be lost (only ideas; contains and related links). */
+export function toV1IfLossless(model) {
+  const { document, sidecar } = project(model);
+  for (const s of sidecar.items.values()) if (s.kind !== "idea" || s.note !== undefined || s.status !== undefined) return { ok: false, reason: "this map has claims, questions, sources, notes or statuses" };
+  for (const s of sidecar.links.values()) if (s.type === "related" ? TYPED_WORDS.includes(s.label) : s.label !== s.type) return { ok: false, reason: "this map has typed links" };
+  return { ok: true, document };
+}

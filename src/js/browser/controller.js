@@ -1,6 +1,7 @@
 import { createCommandHistory } from '../commands/history.js';
 import { layoutValidatedDocument, prepareLayoutTree } from '../layout/layout.js';
 import { measureLabel } from './measurement.js';
+import { fold } from '../model/v2.js';
 export function hierarchy(document) {
   const children = new Map(document.document.nodes.map((node) => [node.id, []]));
   for (const node of document.document.nodes) if (node.parentId !== null) children.get(node.parentId).push(node);
@@ -19,7 +20,7 @@ export function outlinePage(ordered, selectedId, page, pageSize, followSelection
   const requested = followSelection && index >= 0 ? Math.floor(index / pageSize) : page;
   return Math.max(0, Math.min(requested, Math.ceil(ordered.length / pageSize) - 1));
 }
-export function createEditor(document, measure, idFactory, historyOptions = {}) {
+export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map() }) {
   const history = createCommandHistory(document, { idFactory, ...historyOptions });
   let current = history.getDocument(), selectedId = current.document.rootId, editing = null, mode = 'left-to-right';
   let layout, generation = 0;
@@ -49,7 +50,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}) 
   }
   relayout();
   return {
-    get document() { return history.getDocument(); }, get layout() { return layout; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
+    get document() { return history.getDocument(); }, get model() { return fold(current, sidecar); }, get layout() { return layout; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
     get selectedId() { return selectedId; }, get editing() { return editing && { ...editing }; },
     get mode() { return mode; }, get generation() { return generation; },
     get canUndo() { return history.canUndo; }, get canRedo() { return history.canRedo; },

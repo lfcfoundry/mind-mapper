@@ -50,7 +50,7 @@ localStorage.clear();
 const lifeFrame=document.createElement('iframe');lifeFrame.style.cssText='width:800px;height:700px;border:0';document.body.append(lifeFrame);
 await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('lifecycle frame load timed out')),8000);lifeFrame.onload=()=>{clearTimeout(timeout);resolve();};lifeFrame.src='/mind-mapper.html';});
 let ld=lifeFrame.contentDocument,lw=lifeFrame.contentWindow,lifeId=()=>new Promise(r=>setTimeout(r,25));
-const storageKey='mind-mapper:autosave:v1',originalSetItem=lw.Storage.prototype.setItem;
+const storageKey='mind-mapper:autosave:v2',originalSetItem=lw.Storage.prototype.setItem;
 lw.Storage.prototype.setItem=function(key,value){if(key===storageKey)throw new Error('synthetic quota failure');return originalSetItem.call(this,key,value);};
 ld.querySelector('#edit').click();ld.querySelector('#label-input').value='Autosave write failure';ld.querySelector('#editor').requestSubmit();
 check(ld.querySelector('#save-note').textContent.includes('autosave pending'), 'autosave write is not reported successful while pending');
