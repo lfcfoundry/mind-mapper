@@ -364,8 +364,17 @@ $('add').onclick = () => { if (action('addChild')?.ok) { beginEdit(); fresh = tr
 $('edit').onclick = beginEdit;
 function deleteBranch() {
   if (editor.editing || !editor.selectedId || editor.selectedId === editor.rootId) return;
-  if (window.confirm('Delete this topic and all its children? You can undo this change.')) action('deleteSelected');
+  const nodes = editor.document.document.nodes, kids = new Map(); for (const n of nodes) if (n.parentId != null) (kids.get(n.parentId) ?? kids.set(n.parentId, []).get(n.parentId)).push(n.id);
+  let count = 0; const stack = [editor.selectedId]; while (stack.length) { const id = stack.pop(); count += 1; stack.push(...(kids.get(id) ?? [])); }
+  const name = nodes.find((n) => n.id === editor.selectedId)?.label ?? 'Topic', short = [...name].length > 30 ? [...name].slice(0, 30).join('') + '…' : name;
+  if (count > UNDO_NOTE_LIMIT && !window.confirm(`Delete this topic and its ${count - 1} sub-topics? You can undo this change.`)) return; // small branches go at once with an Undo note; big ones still ask
+  if (action('deleteSelected')?.ok) showUndoNote(count === 1 ? `Deleted “${short}”.` : `Deleted “${short}” and ${count - 1} sub-${count === 2 ? 'topic' : 'topics'}.`);
 }
+const UNDO_NOTE_LIMIT = 20; let undoNoteTimer = 0;
+function showUndoNote(text) {
+  const note = $('undo-note'); note.querySelector('span').textContent = text; note.hidden = false; clearTimeout(undoNoteTimer); undoNoteTimer = setTimeout(() => { note.hidden = true; }, 10000);
+}
+$('undo-note-button').onclick = () => { $('undo-note').hidden = true; clearTimeout(undoNoteTimer); action('undo'); canvas.focus({ preventScroll: true }); };
 $('delete').onclick = deleteBranch;
 $('undo').onclick = () => action('undo'); $('redo').onclick = () => action('redo');
 $('layout').onchange = () => { diag.time('layout switch', () => editor.setLayout($('layout').value)); view = fitView(editor.layout.bounds, size.width, size.height); update(); announce('Layout changed.'); };

@@ -59,7 +59,7 @@ Primary connectors are neutral and less prominent than text, with clear endpoint
 | Error | Readable message close to the failed input, associated accessibly and marked invalid; color is supplementary. |
 | Disabled | Native disabled semantics and visibly unavailable control treatment; do not present disabled actions as ready to execute. |
 
-Keep toolbar, menu, dialog, confirmation, keyboard, and touch feedback consistent with these conventions. Native browser/OS controls and `window.confirm` retain platform styling for now: preserve their text, confirmation, and keyboard behavior, document this platform-managed exception, and verify them on target devices. A custom dialog is a separate accessible-interface task, not a reason to remove confirmation.
+Keep toolbar, menu, dialog, confirmation, keyboard, and touch feedback consistent with these conventions. Native browser/OS controls and `window.confirm` retain platform styling for now: preserve their text, confirmation, and keyboard behavior, document this platform-managed exception, and verify them on target devices. A custom dialog is a separate accessible-interface task, not a reason to remove confirmation. Owner-approved exception (pending the owner's tap, 2026.12.18): deleting a branch of 20 topics or fewer skips the confirmation and shows an Undo note instead (a labeled Undo button for 10 seconds, announced to screen readers, with Ctrl+Z also working); larger branches still ask first.
 
 ## Accessibility requirements
 
@@ -96,7 +96,7 @@ The HTML outline must communicate the same node hierarchy, order, root, and sele
 - [ ] Font metrics, wrapping, node padding, geometry, and connectors agree across all affected layouts.
 - [ ] HTML hierarchy/selection/root and visual state agree, including outline pagination.
 - [ ] Controls, editor actions, keyboard focus, touch targets, and text enlargement are usable at narrow and wide sizes.
-- [ ] Keep confirmation and error handling intact; disclose platform-controlled styling.
+- [ ] Keep confirmation and error handling intact (except the approved Undo-note delete for branches of 20 topics or fewer); disclose platform-controlled styling.
 - [ ] Report compliance findings and actual verification evidence, naming untested visual/device/accessibility behavior.
 - [ ] Preserve the model/command/layout boundaries, single-file offline build, dependencies policy, and existing work.
 

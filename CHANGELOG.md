@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.0 (2026.12.18)
+- Changed: deleting a branch of 20 topics or fewer no longer asks "are you sure". It deletes at once and shows a note with an Undo button for 10 seconds (Ctrl+Z works too). Bigger branches still ask first. Needs the owner's approval because it changes the visual design standard's "keep confirmation" line (the standard is updated in the same change).
+
 ## 0.11.0 (2026.12.18)
 - New: topics glide. When the map re-arranges (a move, a fold, a new or deleted topic, a layout change), topics and their lines slide to the new place in 0.2 seconds instead of jumping. Only maps up to 400 topics glide, and nothing glides if the device asks for reduced motion.
 
