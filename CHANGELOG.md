@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.0 (2026.12.18)
+- New: File > Export Canvas saves the map as a JSON Canvas file (.canvas), the open format Obsidian and other canvas apps read. Every topic becomes a text card at its place on the map, colored by kind (claim, question, source); branches become plain lines and typed links become arrows with their words. Notes, status and quotes go into the card text. It is one-way: Save file still keeps everything.
+
 ## 0.6.1 (2026.12.18)
 - Faster to open big maps (50,000 topics, middle of 5 paired rounds, Chromium 156, Firefox 158, WebKitGTK 2.54.5): they open 29 to 57% sooner and the longest frozen moment is 22 to 68% shorter. At 10,000 topics Chromium and WebKitGTK open 28 to 42% sooner; Firefox is within noise (-5% and +4% over 13 paired rounds).
 - How: the first zoomed-out picture of a big map is drawn by a background worker; the outline order, the file check, the version conversion, the typed-link drawing and the branch index are built in short steps. The saved file is unchanged. Pictures match the old drawing at 99.75 to 99.99% on big maps and 100.00% on all 15 standard pictures.

@@ -32,6 +32,7 @@ try{for(const width of [360,1280]){
  $('label-input').value='Browser verified root';$('editor').requestSubmit();await wait();
  check($('outline').children[0].textContent==='Browser verified root',`${width}: commit`);
  check(!$('label-input').hasAttribute('aria-invalid'),`${width}: validation state cleared`);
+ $('export-canvas').click();await wait();check(/^Exported .*\.canvas: [1-9]\d* cards, \d+ arrows/.test($('app-status').textContent),`${width}: JSON Canvas export announced`);
  $('add').click();check(!$('editor').hidden,`${width}: child editor`);
  $('outline').children[0].click();
  check($('outline').children[1].getAttribute('aria-selected')==='true',`${width}: outline cannot change active edit selection`);

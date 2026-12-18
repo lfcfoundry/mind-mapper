@@ -1,6 +1,7 @@
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
 import { FONT, measureLabel } from './browser/measurement.js';
+import { jsonCanvasSteps, canvasFileNameFor } from './export/json-canvas.js';
 import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, writeAutosave, writeAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
@@ -135,6 +136,11 @@ $('file').onchange = async () => {
 $('save').onclick = () => {
   const out = toFileText(editor.model); if (!out.ok) { announce(out.message); return; }
   const name = fileNameFor(editor.document.document.title); download(name, out.text, 'application/json'); dirty = false; $('save-note').textContent = 'Saved as ' + name; announce(`Saved ${name}.`);
+};
+$('export-canvas').onclick = () => {
+  const out = toJsonCanvas(editor.model, editor.layout); if (!out.ok) { announce(out.message); return; }
+  const name = canvasFileNameFor(editor.document.document.title); download(name, out.text, 'application/json');
+  announce(`Exported ${name}: ${out.nodes} cards, ${out.edges} arrows. It keeps cards, positions and arrows; Save file keeps everything.`);
 };
 function positionEditor() {
   if (!editor.editing) return;
