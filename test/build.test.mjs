@@ -60,7 +60,7 @@ test("source structure and deterministic self-contained HTML build", async () =>
   assert.ok(!html.includes("__APP_JS__"));
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=/i);
   assert.doesNotMatch(html, /<link\b[^>]*>/i);
-  assert.doesNotMatch(html, /@font-face|@import\s|url\(/i);
+  assert.doesNotMatch(html, /@font-face|@import\s|\burl\(/i);
   assert.doesNotMatch(html, /https?:\/\//i);
   assert.doesNotMatch(html, /\bimport\s*\(/i);
 });

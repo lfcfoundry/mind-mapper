@@ -6,8 +6,9 @@ import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
 import { layoutTreeAsync } from './layout/layout.js';
 import { renderMap, renderMapSteps } from './browser/renderer.js';
+import { workerDrawSupported, startWorkerDraw } from './browser/worker-draw.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
-import { worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
+import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('map'), stage = $('stage'), context = canvas.getContext('2d');
@@ -173,13 +174,25 @@ function runSlice(job) {
   progressive = null; diag.record?.('draw', job.spent);
   context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(job.canvas, 0, 0); afterDraw();
 }
-function cancelProgressive() { progressive = null; }
+function cancelProgressive() { progressive?.cancel?.(); progressive = null; }
 function draw() {
   frame = null;
   if (openedBig) {
-    openedBig = false; const off = document.createElement('canvas'); off.width = canvas.width; off.height = canvas.height;
+    openedBig = false;
+    const options = drawOptions();
+    if (view.scale < .2 && !options.focus && !options.enter && !editor.editing && workerDrawSupported()) { // zoomed out on a big map: draw the picture in a background worker
+      const startedAt = performance.now(), tokens = theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS;
+      const job = startWorkerDraw({
+        editor, view, size, tokens, colors: options.branchColors, pixelWidth: canvas.width, pixelHeight: canvas.height,
+        top: viewportToWorld({ x: 0, y: 0 }, view), bottom: viewportToWorld({ x: size.width, y: size.height }, view), nextTask,
+        onDone: (bitmap) => { if (progressive !== job) { bitmap.close?.(); return; } progressive = null; context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(bitmap, 0, 0); bitmap.close?.(); diag.record?.('draw', performance.now() - startedAt); afterDraw(); },
+        onFail: () => { if (progressive === job) { progressive = null; invalidate(); } },
+      });
+      progressive = job; return;
+    }
+    const off = document.createElement('canvas'); off.width = canvas.width; off.height = canvas.height;
     const job = { canvas: off, spent: 0, nextDue: 0, steps: null }; let started = performance.now();
-    job.steps = renderMapSteps(off.getContext('2d'), editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions(), () => performance.now() - started > 6);
+    job.steps = renderMapSteps(off.getContext('2d'), editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, options, () => performance.now() - started > 6);
     progressive = job; const orig = job.steps.next.bind(job.steps); job.steps.next = () => { started = performance.now(); return orig(); };
     runSlice(job); return;
   }
