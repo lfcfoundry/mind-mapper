@@ -30,7 +30,7 @@ const states = [
   ['studio-sources', 1280, 800, async (p) => { await p.click('[data-view=sources]'); }, false, true],
   ['studio-questions', 1280, 800, async (p) => { await p.click('[data-view=questions]'); }, false, true],
   ['phone-studio-claims', 390, 800, async (p) => { await p.evaluate(() => document.querySelector('[data-view=claims]').click()); }, false, true],
-  ['studio-far-out', 1280, 800, async (p) => { await p.evaluate(() => { for (let i = 0; i < 40 && parseFloat(document.getElementById('zoom-label').textContent) >= 15; i++) document.getElementById('zoom-out').click(); }); }, false, true],
+  ['studio-far-out', 1280, 800, async (p) => { await p.evaluate(() => { for (let i = 0; i < 9; i++) document.getElementById('zoom-out').click(); }); }, false, true],
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function shot(browser, name, width, height, act, empty = false, alt = false) {
