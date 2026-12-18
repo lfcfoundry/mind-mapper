@@ -104,3 +104,11 @@ test('written as Blobs (the page way), the file is the same as the plain way', a
   assert.ok(r.value.ok); assert.ok(r.value.parts.every((p) => p instanceof Blob));
   assert.equal(await new Blob(r.value.parts).text(), plain.text);
 });
+
+test('a made-up branch id never equals a typed link id', () => {
+  const m = model(); m.document.links = m.document.links.filter((l) => l.type !== 'contains').concat([{ id: 'contains-a', from: 'a', to: 's', type: 'related' }]);
+  m.document.links.push({ id: 'h', from: 'r', to: 'a', type: 'contains', order: 0 });
+  const view = viewFromModel(m, layout()); view.home = (id) => (id === 'a' ? 'h' : undefined); // s and r have no saved branch id
+  view.nodes = view.nodes.map((n) => (n.id === 's' ? { ...n, parentId: 'a' } : n)); view.nodes.find((n) => n.id === 'a').parentId = 'r';
+  const ids = JSON.parse(exportView(view).text).edges.map((e) => e.id); assert.equal(new Set(ids).size, ids.length);
+});

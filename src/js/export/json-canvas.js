@@ -108,10 +108,10 @@ function* canvasGenerator(view, shouldYield, asBlobs) {
     if (contains) edge.toEnd = 'none'; else Object.assign(edge, extra);
     emit((count ? ',\n' : '') + JSON.stringify(edge)); count += 1;
   };
-  const used = new Set();
+  const typedIds = new Set(); for (const r of view.relationships) typedIds.add(r.id); // usually few; a Set of every edge id cost 3 to 4 ms of memory cleanup at 50,000 topics
   for (const n of view.nodes) { // 4. branches: one plain line from each topic to its parent
     if (n.parentId === null || n.parentId === undefined) continue;
-    let id = view.home(n.id) ?? 'contains-' + n.id; while (used.has(id)) id += '-'; used.add(id);
+    let id = view.home(n.id); if (id === undefined) { id = 'contains-' + n.id; while (typedIds.has(id)) id += '-'; } // saved branch ids are unique already; only a made-up id needs checking
     edgeTo(id, n.parentId, n.id, true);
     if (shouldYield()) yield;
   }
@@ -119,8 +119,7 @@ function* canvasGenerator(view, shouldYield, asBlobs) {
     const l = view.link(r.id), type = l?.type ?? (TYPE_WORD[r.label] ? r.label : 'related'), label = l ? l.label : r.label, direction = l ? l.direction : r.direction;
     const word = TYPE_WORD[type] ?? type, extra = { label: label && label !== type ? `${word}: ${label}` : word };
     if (direction === 'undirected') extra.toEnd = 'none';
-    let id = r.id; while (used.has(id)) id += '-'; used.add(id);
-    edgeTo(id, r.sourceId, r.targetId, false, extra);
+    edgeTo(r.id, r.sourceId, r.targetId, false, extra);
     if (shouldYield()) yield;
   }
   emit('\n]\n}\n'); keep(encoder.encode(buffer)); if (asBlobs && group.length) parts.push(new Blob(group));
