@@ -79,12 +79,12 @@ taskChannel.port1.onmessage = () => { taskWaiting.shift()?.(); };
 const nextTask = () => new Promise((r) => { taskWaiting.push(r); taskChannel.port2.postMessage(0); });
 function replaceMap(loaded, message, built) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
-  editor = built || makeEditor(loaded); page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
+  editor = built || makeEditor(loaded); premeasured = null; premeasuredFor = null; precomputedLayout = null; page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
   const revisionNow = documentRevision;
   const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
   const saveNow = async () => {
     if (documentRevision !== revisionNow) return; // an edit or a newer map came first; its own autosave covers it
-    const saved = big ? await writeAutosaveAsync(storage, loaded.model, nextTask) : writeAutosave(storage, loaded.model);
+    const saved = big ? await writeAutosaveAsync(storage, loaded.model, () => { if (documentRevision !== revisionNow) throw new Error('stale'); return nextTask(); }) : writeAutosave(storage, loaded.model);
     if (big && documentRevision !== revisionNow) return;
     $('save-note').textContent = saved ? 'Autosaved in this browser' : storage ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
     if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
