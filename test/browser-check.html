@@ -42,6 +42,24 @@ try{for(const width of [360,1280]){
  check(!$('outline').textContent.includes('Canceled'),`${width}: cancel`);
  $('undo').click();await wait();check($('outline').children[1].textContent.endsWith('New idea'),`${width}: undo`);
  $('redo').click();await wait();check($('outline').children[1].textContent.includes('Child topic'),`${width}: redo`);
+ { // keep typing: Tab, Enter, type-to-edit, Escape then Tab, phone buttons
+  const input=$('label-input'),fire=(target,k,o={})=>{const e=new w.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...o});target.dispatchEvent(e);return e;},count=()=>$('outline').children.length;
+  $('outline').children[0].click();canvas.focus();
+  check(fire(canvas,'Tab').defaultPrevented&&!$('editor').hidden&&input.value==='New idea'&&count()===3,`${width}: Tab adds a topic under and opens it`);
+  const nextShown=w.getComputedStyle($('next-idea')).display!=='none';
+  check(nextShown===(width<=700),`${width}: Next idea and Add under buttons only on phones`);
+  if(width<=700){const f=$('editor').getBoundingClientRect(),st=canvas.getBoundingClientRect();check(f.left>=st.left&&f.right<=st.right+1&&f.bottom<=st.bottom+1,`${width}: docked editor stays inside the map area`);}
+  input.value='K1';fire(input,'Enter');
+  check(!$('editor').hidden&&input.value==='New idea'&&count()===4&&$('outline').textContent.includes('K1'),`${width}: Enter on a new topic saves and opens the next beside it`);
+  fire(input,'Escape');check($('editor').hidden&&count()===3,`${width}: Escape on a new topic drops it`);
+  canvas.focus();fire(canvas,'x');check(!$('editor').hidden&&input.value==='x',`${width}: typing on a selected topic starts editing it`);
+  fire(input,'Escape');check($('editor').hidden&&count()===3,`${width}: Escape on a typed rename keeps the topic`);
+  fire(canvas,'Escape');check(!fire(canvas,'Tab').defaultPrevented&&$('editor').hidden,`${width}: Escape, then Tab leaves the map`);
+  check(fire(canvas,'Tab').defaultPrevented&&!$('editor').hidden,`${width}: Tab adds again after leaving was used`);
+  if(width<=700){$('add-under').click();await wait();check(!$("editor").hidden&&count()===5,`${width}: Add under saves and adds a child`);$('next-idea').click();await wait();check(count()===6,`${width}: Next idea saves and adds the next topic`);}
+  fire(input,'Escape');for(let i=0;i<6&&count()>2;i++){$('undo').click();await wait();}
+  check(count()===2,`${width}: keep-typing checks left the map as they found it`);
+ }
  for(const value of ['left-to-right','right-to-left','top-to-bottom','bottom-to-top','radial']){
  $('layout').value=value;$('layout').dispatchEvent(new w.Event('change'));await wait();check($('outline').children.length===2&&!$('undo').disabled,`${width}: ${value}`);}
  $('zoom-in').click();await wait();const zoom=$('zoom-label').textContent;$('zoom-out').click();await wait();check(zoom!==$('zoom-label').textContent,`${width}: zoom`);
