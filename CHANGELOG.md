@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.0 (2026.12.18)
+- New: topics glide. When the map re-arranges (a move, a fold, a new or deleted topic, a layout change), topics and their lines slide to the new place in 0.2 seconds instead of jumping. Only maps up to 400 topics glide, and nothing glides if the device asks for reduced motion.
+
 ## 0.10.0 (2026.12.18)
 - New: fold branches. Select a topic and press Space (on the map) to fold everything under it into a small "+N" mark beside the topic, where N is how many topics are hidden; press Space again, or tap the mark, to show them. Folded topics leave the outline and the arrow-key walk too. Adding under a folded topic, dropping a topic onto it, or finding a hidden topic opens it. Folding only changes the view: it is not saved in the file and is not part of Undo.
 

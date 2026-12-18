@@ -9,6 +9,7 @@ import { layoutTreeAsync } from './layout/layout.js';
 import { renderMap, renderMapSteps, branchIndexes, branchIndexesStepper } from './browser/renderer.js';
 import { workerDrawSupported, startWorkerDraw } from './browser/worker-draw.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
+import { glideLayout, layoutMoved, GLIDE_MS, GLIDE_MAX_TOPICS } from './browser/glide.js';
 import { dropTarget, keyboardMove } from './browser/drag.js';
 import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
@@ -232,9 +233,25 @@ function writeBadgeNumbers(badges, tokens) {
   context.restore();
 }
 function cancelProgressive() { progressive?.cancel?.(); progressive = null; }
+let glide = null, lastLayout = null, lastEditor = null;
+function glideStep() {
+  const layout = editor.layout, now = performance.now();
+  if (layout !== lastLayout) {
+    if (lastLayout && lastEditor === editor && !calm && editor.document.document.nodes.length <= GLIDE_MAX_TOPICS) {
+      const from = glide ? glideLayout(glide.from, glide.to, (now - glide.t0) / GLIDE_MS) : lastLayout;
+      glide = layoutMoved(from, layout) ? { from, to: layout, t0: now } : null;
+    } else glide = null;
+    lastLayout = layout; lastEditor = editor;
+  }
+  if (!glide) return editor;
+  const p = (now - glide.t0) / GLIDE_MS; if (p >= 1) { glide = null; return editor; }
+  const shownLayout = glideLayout(glide.from, glide.to, p); return Object.create(editor, { layout: { get: () => shownLayout } });
+}
 function draw() {
   frame = null;
+  if (lastEditor !== editor) { lastEditor = editor; lastLayout = editor.layout; glide = null; } // a new map starts with no glide
   if (openedBig) {
+    lastLayout = editor.layout; lastEditor = editor; glide = null;
     openedBig = false;
     const options = drawOptions();
     if (view.scale < .2 && !options.focus && !options.enter && !editor.editing && workerDrawSupported()) { // zoomed out on a big map: draw the picture in a background worker
@@ -253,7 +270,9 @@ function draw() {
     progressive = job; const orig = job.steps.next.bind(job.steps); job.steps.next = () => { started = performance.now(); return orig(); };
     runSlice(job); return;
   }
-  diag.time('draw', () => renderMap(context, editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); afterDraw();
+  const shown = glideStep(); // small maps glide to a new arrangement instead of jumping (not when reduced motion is asked for)
+  diag.time('draw', () => renderMap(context, shown, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); afterDraw();
+  if (glide) invalidate();
 }
 function invalidate() { cancelProgressive(); if (frame === null) frame = requestAnimationFrame(draw); }
 let ordered_cache = null, orderedGeneration = -1, orderedEditor = null; // outline order only changes when the map does
@@ -568,4 +587,4 @@ function refreshExtras() {
   $('add').title = 'Add child (Tab or Insert)'; $('edit').title = 'Edit label (F2, or just start typing)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
 }
 ready = true; placeMoreMenu(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();
-if (location.hash === '#test-hooks') window.__mm = { get editor() { return editor; }, get view() { return view; } }; // lets the browser checks find topics on the canvas; does nothing otherwise
+if (location.hash === '#test-hooks') window.__mm = { get editor() { return editor; }, get view() { return view; }, get glide() { return glide; }, get calm() { return calm; } }; // lets the browser checks find topics on the canvas; does nothing otherwise
