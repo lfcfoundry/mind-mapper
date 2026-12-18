@@ -141,8 +141,8 @@ let exporting = false;
 $('export-canvas').onclick = async () => {
   if (exporting) return; exporting = true; const token = openToken;
   try {
-    // Big maps are written in 4 ms slices so the page stays responsive; the file pieces go straight into the download.
-    let t = performance.now(); const view = viewFromEditor(editor, editor.sidecar), steps = jsonCanvasSteps(view, () => performance.now() - t > 4); let r;
+    // Big maps are written in 2 ms slices so the page stays responsive; the file pieces go straight into the download.
+    let t = performance.now(); const view = viewFromEditor(editor, editor.sidecar), steps = jsonCanvasSteps(view, () => performance.now() - t > 2); let r;
     do { t = performance.now(); r = steps.next(); if (!r.done) { await nextTask(); if (token !== openToken) { announce('Export cancelled: a different map was opened.'); return; } } } while (!r.done);
     const out = r.value; if (!out.ok) { announce(out.message); return; }
     const name = canvasFileNameFor(view.title), blob = new Blob(out.parts, { type: 'application/json' }); await nextTask(); // the file, its link and the click each get their own task
