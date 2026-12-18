@@ -9,7 +9,8 @@ function h(tag, props = {}, ...kids) {
   for (const kid of kids.flat()) if (kid != null) el.append(kid);
   return el;
 }
-const labelOf = (editor, id) => editor.layout.nodesById[id] ? (editor.document.document.nodes.find((n) => n.id === id)?.label ?? id) : id;
+// O(1): the editor keeps each topic's measured label; reading editor.document would copy the whole map every time.
+const labelOf = (editor, id) => editor.measurement(id)?.label ?? id;
 
 /** Plain text for a kind-tagged topic, for the outline and for screen readers. */
 export function taggedLabel(kind, label) { return kind === 'idea' ? label : `${KIND_WORD[kind]} · ${label}`; }
@@ -47,8 +48,12 @@ export function createStudio(ctx) {
   const ed = () => getEditor();
   const run = (result, message) => { if (!result.ok) { announce(result.error.message); return result; } afterEdit(); if (message) announce(message); return result; };
 
-  function renderDetails() {
+  let detailsKey = null;
+  function renderDetails(force = false) {
     const editor = ed(), box = $('details'), id = editor.selectedId;
+    const key = `${editor.generation}|${editor.studioVersion}|${id}|${pending ? pending.from : ''}`;
+    if (!force && key === detailsKey && box.firstChild) return; // nothing it shows has changed: keep the controls (and what is typed in them)
+    detailsKey = key;
     if (!id) { box.replaceChildren(h('p', { class: 'muted', text: 'Select a topic to set its kind, status, note and links.' })); return; }
     const info = editor.itemInfo(id), links = editor.crossLinks.filter((l) => l.from === id || l.to === id);
     const kind = h('select', { id: 'kind-pick', 'aria-label': 'Kind of the selected topic', onchange: () => run(editor.setKind(id, kind.value), `Kind set to ${KIND_WORD[kind.value]}.`) },
@@ -57,9 +62,9 @@ export function createStudio(ctx) {
     const note = h('textarea', { id: 'note-input', rows: 3, maxlength: 10000, 'aria-label': 'Note on the selected topic', onchange: () => run(editor.setNote(id, note.value), 'Note saved.') }); note.value = info.note;
     const linkType = h('select', { id: 'link-type', 'aria-label': 'Link type' }, ...Object.entries(LINK_WORD).map(([v, w]) => h('option', { value: v, text: w })));
     const linkBtn = h('button', { id: 'link-go', type: 'button', onclick: () => {
-      if (!pending) { pending = { from: id, type: linkType.value }; announce('Select the other topic, then press Link here. Escape cancels.'); renderDetails(); return; }
+      if (!pending) { pending = { from: id, type: linkType.value }; announce('Select the other topic, then press Link here. Escape cancels.'); renderDetails(true); return; }
       if (pending.from === id) { announce('Select a different topic to link to.'); return; }
-      const r = editor.addLink(pending.from, id, pending.type); pending = null; run(r, 'Link added.'); renderDetails();
+      const r = editor.addLink(pending.from, id, pending.type); pending = null; run(r, 'Link added.'); renderDetails(true);
     }, text: pending ? `Link here (from “${labelOf(editor, pending.from)}”)` : 'Link to…' });
     const quick = h('input', { id: 'quick-add', type: 'text', maxlength: 500, 'aria-label': 'Quick add under the selected topic', placeholder: '+ supports, - objects, ? question' });
     const quickGo = h('button', { id: 'quick-go', type: 'button', text: 'Add', onclick: () => {
@@ -68,11 +73,11 @@ export function createStudio(ctx) {
       const newId = editor.selectedId; editor.beginEdit(); editor.commitEdit(spec.text);
       if (spec.kind !== 'idea') editor.setKind(newId, spec.kind);
       if (spec.link) editor.addLink(newId, id, spec.link);
-      quick.value = ''; afterEdit(); announce('Added.'); renderDetails();
+      quick.value = ''; afterEdit(); announce('Added.'); renderDetails(true);
     } });
     const list = h('ul', { class: 'link-list', 'aria-label': 'Links of the selected topic' }, ...links.map((l) => {
       const other = l.from === id ? l.to : l.from, dir = l.from === id ? '→' : '←';
-      return h('li', {}, h('span', { text: `${LINK_WORD[l.type]} ${dir} ${labelOf(editor, other)}` }), h('button', { type: 'button', class: 'mini', text: 'Remove', 'aria-label': `Remove link ${LINK_WORD[l.type]} ${labelOf(editor, other)}`, onclick: () => { run(editor.removeLink(l.id), 'Link removed.'); renderDetails(); } }));
+      return h('li', {}, h('span', { text: `${LINK_WORD[l.type]} ${dir} ${labelOf(editor, other)}` }), h('button', { type: 'button', class: 'mini', text: 'Remove', 'aria-label': `Remove link ${LINK_WORD[l.type]} ${labelOf(editor, other)}`, onclick: () => { run(editor.removeLink(l.id), 'Link removed.'); renderDetails(true); } }));
     }));
     box.replaceChildren(
       h('div', { class: 'field' }, h('label', { for: 'kind-pick', text: 'Kind' }), kind),
@@ -129,7 +134,7 @@ export function createStudio(ctx) {
   }
   for (const b of $('view-tabs').children) b.onclick = () => setView(b.dataset.view);
   return {
-    get view() { return view; }, setView, cancelLink() { if (pending) { pending = null; renderDetails(); announce('Link cancelled.'); return true; } return false; },
+    get view() { return view; }, setView, cancelLink() { if (pending) { pending = null; renderDetails(true); announce('Link cancelled.'); return true; } return false; },
     refresh() { renderDetails(); renderStudio(); },
   };
 }
