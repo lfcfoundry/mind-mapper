@@ -7,4 +7,4 @@ export {
   SCHEMA_VERSION,
 } from "./schema.js";
 export { validateDocument } from "./validate.js";
-export { validateV2, parseAnyMap, serializeV2, newMapV2, fromV1, fold, project, toV1IfLossless, ITEM_KINDS, LINK_TYPES, SCHEMA_VERSION_2 } from "./v2.js";
+export { validateV2, parseAnyMap, parseAnyMapAsync, serializeV2, newMapV2, fromV1, fold, project, toV1IfLossless, ITEM_KINDS, LINK_TYPES, SCHEMA_VERSION_2 } from "./v2.js";

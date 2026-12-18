@@ -60,6 +60,11 @@ function drawLinks(context, editor, view, tokens, top, bottom, focusId) {
 }
 const TAG = { claim: 'CLAIM', question: 'QUESTION', source: 'SOURCE' };
 export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, options = {}) {
+  renderMapSteps(context, editor, view, size, palette, options, () => false).next(); // never asks to pause, so this draws everything at once
+}
+// Same drawing as one generator: it pauses (yield) whenever sliceDue() says the current slice is used up, so a big map can be drawn over several tasks.
+export function renderMapSteps(context, editor, view, size, palette, options, sliceDue) { return mapSteps(context, editor, view, size, palette, options, sliceDue); }
+function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   const tokens = palette, colors = options.branchColors, branchOf = colors ? branchIndexes(editor.layout.structuralEdges) : null;
   const colorFor = (id) => (branchOf && branchOf.has(id) ? colors[branchOf.get(id) % colors.length] : null);
   context.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
@@ -69,7 +74,9 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
   context.translate(view.x, view.y); context.scale(view.scale, view.scale);
   context.lineWidth = 1.5 / view.scale; context.strokeStyle = tokens.connector;
   if (!colors) context.beginPath();
+  let edgeCount = 0;
   for (const edge of editor.layout.structuralEdges) {
+    if ((++edgeCount & 1023) === 0 && sliceDue()) { if (!colors) { context.stroke(); context.beginPath(); } yield; }
     if (colors) { context.beginPath(); context.strokeStyle = colorFor(edge.childId); context.lineWidth = 2.5 / view.scale; }
     const a = edge.from, b = edge.to, dx = b.x - a.x, dy = b.y - a.y;
     context.moveTo(a.x, a.y);
@@ -86,7 +93,13 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
   drawLinks(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null);
   let bars = null, batch = null; // far-out boxes: one fill per surface color and one stroke per outline color, instead of two calls per topic
   context.font = FONT; context.textBaseline = 'top';
+  let nodeCount = 0;
+  const flushBatch = () => { // draws and empties what the far-out boxes and bars have collected so far
+    if (batch) { context.setLineDash([]); for (const [color, path] of batch.fills) { context.fillStyle = color; context.fill(path); } for (const st of batch.strokes.values()) { context.strokeStyle = st.color; context.lineWidth = st.width; context.stroke(st.path); } batch = null; }
+    if (bars) { context.fillStyle = tokens.border; context.fill(bars); bars = null; }
+  };
   for (const node of Object.values(editor.layout.nodesById)) {
+    if ((++nodeCount & 1023) === 0 && sliceDue()) { flushBatch(); yield; }
     if (node.x + node.width < top.x || node.y + node.height < top.y || node.x > bottom.x || node.y > bottom.y) continue;
     const selected = node.id === editor.selectedId, editing = node.id === editor.editing?.id, greek = view.scale < .2 || (focus !== null && !focus.has(node.id));
     if (greek && !bars) bars = new Path2D();
@@ -134,6 +147,5 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
     } else editor.measurement(node.id).lines.forEach((line, index) => context.fillText(line, node.x + 16, node.y + 14 + index * LINE_HEIGHT));
     if (progress !== undefined) context.restore();
   }
-  if (batch) { context.setLineDash([]); for (const [color, path] of batch.fills) { context.fillStyle = color; context.fill(path); } for (const st of batch.strokes.values()) { context.strokeStyle = st.color; context.lineWidth = st.width; context.stroke(st.path); } }
-  if (bars) { context.fillStyle = tokens.border; context.fill(bars); }
+  flushBatch();
 }

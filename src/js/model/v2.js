@@ -160,6 +160,22 @@ export function parseAnyMap(json) {
   return { ok: true, model, document: v.projected.document, sidecar: v.projected.sidecar, converted };
 }
 
+/** Same result as parseAnyMap, but a big version 1 file is checked in separate tasks (yieldTask is awaited between steps) so the page is never held for the whole check. */
+export function parseAnyMapAsync(json, yieldTask) {
+  return (async () => {
+  if (typeof json !== "string") return parseAnyMap(json);
+  let value; try { value = JSON.parse(json); } catch { return parseAnyMap(json); }
+  if (!(isRecord(value) && value.schemaVersion === 1)) return parseAnyMap(json);
+  await yieldTask();
+  const v1 = validateDocument(value); if (!v1.valid) return { ok: false, errors: v1.errors };
+  await yieldTask();
+  const model = fromV1(value);
+  await yieldTask();
+  const { document, sidecar } = project(model);
+  return { ok: true, model, document, sidecar, converted: true };
+  })();
+}
+
 /** Version 2 text. Always canonical: items, then contains links, then other links. */
 export function serializeV2(model, trusted = false) {
   // trusted: the model came from an editor whose every change was already checked (autosave); Save file still checks everything.

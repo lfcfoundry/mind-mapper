@@ -1,10 +1,10 @@
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, outlinePage } from './browser/controller.js';
 import { FONT } from './browser/measurement.js';
-import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
+import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
-import { renderMap } from './browser/renderer.js';
+import { renderMap, renderMapSteps } from './browser/renderer.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
 import { worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
@@ -34,7 +34,7 @@ async function premeasure(doc) {
 function makeEditor(loaded) {
   const doc = loaded.document;
   usedIds = new Set(doc.document.nodes.map((n) => n.id).concat(doc.document.relationships.map((r) => r.id)));
-  return createEditor(doc, measureCached, nextId, { trustCandidate: true }, loaded.sidecar);
+  return createEditor(doc, measureCached, nextId, { trustCandidate: true, trustInitial: true }, loaded.sidecar);
 }
 let storage = null;
 try { storage = window.localStorage; } catch { /* restricted browser context; file save remains available */ }
@@ -84,6 +84,7 @@ function replaceMap(loaded, message, built) {
   const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
   if (big) $('save-note').textContent = 'Autosave pending'; else saveNow();
   view = fitView(editor.layout.bounds, size.width, size.height);
+  openedBig = loaded.document.document.nodes.length >= 20000;
   update(); announce(message);
   if (big) setTimeout(saveNow);
 }
@@ -101,7 +102,7 @@ $('file').onchange = async () => {
   const token = ++openToken, revision = documentRevision;
   if (file.size > MAX_FILE_BYTES) { announce('That file is too large (5 MB limit).'); return; }
   try {
-    const loaded = loadFromText(await file.text());
+    const loaded = await loadFromTextAsync(await file.text(), nextTask);
     if (token !== openToken) return;
     if (!loaded.ok) { announce(loaded.message); return; }
     announce('Opening...'); await premeasure(loaded.document);
@@ -142,12 +143,37 @@ function applyTheme(next, save) {
 }
 applyTheme(theme, false);
 $('theme').onclick = () => { applyTheme(theme === 'dark' ? 'light' : 'dark', true); announce(theme === 'dark' ? 'Dark mode on.' : 'Light mode on.'); invalidate(); };
-function draw() {
-  frame = null; diag.time('draw', () => renderMap(context, editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); positionEditor(); diag.markFirstDraw();
+function afterDraw() {
+  positionEditor(); diag.markFirstDraw();
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
   $('view-hint').hidden = view.scale >= 1 || (studio && studio.view !== 'map');
 }
-function invalidate() { if (frame === null) frame = requestAnimationFrame(draw); }
+// The first picture of a big map is drawn in short slices on a hidden canvas and copied over when finished, so the page is never held for the whole drawing.
+// Any new request (zoom, edit, resize) drops it and draws the usual way at once.
+let progressive = null, openedBig = false;
+const sliceChannel = new MessageChannel();
+sliceChannel.port1.onmessage = () => { if (progressive) runSlice(progressive); };
+function runSlice(job) {
+  const t0 = performance.now(); let done = false;
+  try { done = job.steps.next().done; } catch (error) { progressive = null; diag.logError('draw', error?.message ?? error, error?.stack ?? ''); return; }
+  job.spent += performance.now() - t0;
+  if (!done) { job.nextDue = performance.now() + 6; sliceChannel.port2.postMessage(0); return; }
+  progressive = null; diag.record?.('draw', job.spent);
+  context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(job.canvas, 0, 0); afterDraw();
+}
+function cancelProgressive() { progressive = null; }
+function draw() {
+  frame = null;
+  if (openedBig) {
+    openedBig = false; const off = document.createElement('canvas'); off.width = canvas.width; off.height = canvas.height;
+    const job = { canvas: off, spent: 0, nextDue: 0, steps: null }; let started = performance.now();
+    job.steps = renderMapSteps(off.getContext('2d'), editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions(), () => performance.now() - started > 6);
+    progressive = job; const orig = job.steps.next.bind(job.steps); job.steps.next = () => { started = performance.now(); return orig(); };
+    runSlice(job); return;
+  }
+  diag.time('draw', () => renderMap(context, editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); afterDraw();
+}
+function invalidate() { cancelProgressive(); if (frame === null) frame = requestAnimationFrame(draw); }
 let ordered_cache = null, orderedGeneration = -1, orderedEditor = null; // outline order only changes when the map does
 function zoomView(base, point, factor) {
   // Keep an already smaller view after resize/document edits from jumping inward.

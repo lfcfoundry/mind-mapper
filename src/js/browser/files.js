@@ -1,4 +1,4 @@
-import { parseAnyMap, serializeV2 } from '../model/index.js';
+import { parseAnyMap, parseAnyMapAsync, serializeV2 } from '../model/index.js';
 
 export const AUTOSAVE_KEY = 'mind-mapper:autosave:v2';
 export const AUTOSAVE_KEY_V1 = 'mind-mapper:autosave:v1';
@@ -16,6 +16,16 @@ export function loadFromText(text) {
   const result = parseAnyMap(text);
   if (!result.ok) return { ok: false, message: `That file is not a valid Mind Mapper map (${result.errors[0]?.message ?? 'unreadable'}).` };
   return { ok: true, document: result.document, model: result.model, sidecar: result.sidecar, converted: result.converted };
+}
+
+// Same as loadFromText; maps of 100 KB or more are checked in separate tasks.
+export function loadFromTextAsync(text, yieldTask) {
+  return (async () => {
+  if (typeof text !== 'string' || text.length < 100000) return loadFromText(text);
+  const result = await parseAnyMapAsync(text, yieldTask);
+  if (!result.ok) return { ok: false, message: `That file is not a valid Mind Mapper map (${result.errors[0]?.message ?? 'unreadable'}).` };
+  return { ok: true, document: result.document, model: result.model, sidecar: result.sidecar, converted: result.converted };
+  })();
 }
 
 export function toFileText(model, trusted = false) {
