@@ -69,6 +69,7 @@ h1 { font-size: 18px; letter-spacing: -.01em; }
 .toolbar #add { font-weight: 650; }
 .view-pill { position: absolute; left: 8px; right: 8px; margin-inline: auto; width: max-content; bottom: 8px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
 .view-pill button { border-color: transparent; background: transparent; border-radius: 7px; padding-inline: 10px; }
+.view-pill button[aria-pressed=true] { background: var(--root-surface); font-weight: 700; border-color: var(--accent); }
 .view-pill button:hover:enabled { background: var(--root-surface); text-decoration: none; }
 #node-tools { position: absolute; z-index: 3; display: flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; }
 #node-tools[hidden] { display: none; }

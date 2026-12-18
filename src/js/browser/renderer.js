@@ -26,13 +26,14 @@ function edgePoint(node, tx, ty) {
   const k = Math.min(dx === 0 ? Infinity : (node.width / 2) / Math.abs(dx), dy === 0 ? Infinity : (node.height / 2) / Math.abs(dy));
   EDGE[0] = cx + dx * k; EDGE[1] = cy + dy * k;
 }
-function drawLinks(context, editor, view, tokens, top, bottom) {
+function drawLinks(context, editor, view, tokens, top, bottom, focusId) {
   const links = editor.crossLinks; if (!links.length) return;
   const nodes = editor.layout.nodesById, k = 1 / view.scale, words = view.scale >= .35;
   context.save(); context.lineWidth = 1.5 * k; context.strokeStyle = tokens.ink; context.fillStyle = tokens.ink;
   context.font = `${11 * k}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle';
   const groups = { supports: [], contradicts: [], causes: [], related: [] }, heads = [], plates = [];
   for (const l of links) {
+    if (focusId && l.from !== focusId && l.to !== focusId) continue; // Focus mode: only links of the chosen topic are drawn
     const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
     if (Math.max(a.x + a.width, b.x + b.width) < top.x || Math.min(a.x, b.x) > bottom.x || Math.max(a.y + a.height, b.y + b.height) < top.y || Math.min(a.y, b.y) > bottom.y) continue;
     const cax = a.x + a.width / 2, cay = a.y + a.height / 2, cbx = b.x + b.width / 2, cby = b.y + b.height / 2;
@@ -81,12 +82,14 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
   }
   if (!colors) context.stroke();
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
-  drawLinks(context, editor, view, tokens, top, bottom);
-  const greek = view.scale < .2, bars = greek ? new Path2D() : null;
+  const focus = options.focus || null; // Set of topic ids kept readable; every other topic shrinks to bars
+  drawLinks(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null);
+  let bars = null;
   context.font = FONT; context.textBaseline = 'top';
   for (const node of Object.values(editor.layout.nodesById)) {
     if (node.x + node.width < top.x || node.y + node.height < top.y || node.x > bottom.x || node.y > bottom.y) continue;
-    const selected = node.id === editor.selectedId, editing = node.id === editor.editing?.id;
+    const selected = node.id === editor.selectedId, editing = node.id === editor.editing?.id, greek = view.scale < .2 || (focus !== null && !focus.has(node.id));
+    if (greek && !bars) bars = new Path2D();
     const progress = options.enter && options.enter.get(node.id);
     if (progress !== undefined) { context.save(); const cx = node.x + node.width / 2, cy = node.y + node.height / 2, k = .9 + .1 * progress; context.globalAlpha = progress; context.translate(cx, cy); context.scale(k, k); context.translate(-cx, -cy); }
     context.fillStyle = node.depth === 0 ? tokens.rootSurface : tokens.surface;
@@ -111,7 +114,7 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
       context.textAlign = 'start'; context.textBaseline = 'top'; context.font = FONT;
     }
     const kind = editor.kindOf(node.id);
-    if (kind !== 'idea' && view.scale >= .35) { // kind word in a small chip on the top edge, so the kind is text, not color
+    if (kind !== 'idea' && view.scale >= .35 && !greek) { // kind word in a small chip on the top edge, so the kind is text, not color
       const fs = 10 / view.scale; context.font = `700 ${fs}px system-ui, sans-serif`; context.textBaseline = 'middle';
       const w = context.measureText(TAG[kind]).width + 10 / view.scale, x0 = node.x + node.width - w - 8 / view.scale, y0 = node.y - 7 / view.scale;
       context.fillStyle = tokens.surface; context.fillRect(x0, y0, w, 14 / view.scale); context.strokeStyle = tokens.border; context.lineWidth = 1 / view.scale; context.strokeRect(x0, y0, w, 14 / view.scale);
@@ -124,5 +127,5 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
     } else editor.measurement(node.id).lines.forEach((line, index) => context.fillText(line, node.x + 16, node.y + 14 + index * LINE_HEIGHT));
     if (progress !== undefined) context.restore();
   }
-  if (greek) { context.fillStyle = tokens.border; context.fill(bars); }
+  if (bars) { context.fillStyle = tokens.border; context.fill(bars); }
 }

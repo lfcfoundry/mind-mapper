@@ -2,7 +2,7 @@ import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, outlinePage } from './browser/controller.js';
 import { FONT } from './browser/measurement.js';
 import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
-import { createStudio, taggedLabel } from './browser/studio.js';
+import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
 import { renderMap } from './browser/renderer.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
@@ -228,6 +228,7 @@ $('read-selected').onclick = () => {
   view = readView(node, size.width, size.height); invalidate();
   announce('Selected topic at 100%. Pan or select another topic in the outline to keep reading.');
 };
+$('focus').onclick = () => { focusOn = !focusOn; $('focus').setAttribute('aria-pressed', String(focusOn)); announce(focusOn ? 'Focus on: the selected topic and its neighbors stay readable; other topics show as bars.' : 'Focus off.'); invalidate(); };
 $('reset').onclick = () => { view = resetView(size.width, size.height); invalidate(); };
 for (const [id, factor] of [['zoom-in', 1.25], ['zoom-out', .8]]) $(id).onclick = () => { view = zoomView(view, { x: size.width / 2, y: size.height / 2 }, factor); invalidate(); };
 $('previous').onclick = () => { page -= 1; refreshOutline(); };
@@ -304,8 +305,19 @@ watchDpr(); resize(); update();
 // ---- Compact phone menu, numbered branch colors, welcome card, shortcut hints and entrance motion.
 var ready = false; // update() first runs before this section is set up
 const enterAt = new Map(); let knownIds = null; const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let focusOn = false, focusKey = null, focusSet = null;
+// Focus: the selected topic, its parent, children and linked topics stay readable; everything else shrinks to bars. Cached per selection and layout so panning stays cheap.
+function focusIds() {
+  const layout = editor.layout, links = editor.crossLinks;
+  if (!focusSet || focusKey.id !== editor.selectedId || focusKey.layout !== layout || focusKey.links !== links) {
+    const id = editor.selectedId, nb = id ? neighborsOf(editor, id) : { parent: null, children: [], linked: [] };
+    focusSet = new Set(id ? [id, nb.parent, ...nb.children, ...nb.linked.map((l) => l.id)] : []); focusKey = { id, layout, links };
+  }
+  return focusSet;
+}
 function drawOptions() {
   const out = {};
+  if (focusOn && editor.selectedId) out.focus = focusIds();
   out.branchColors = BRANCH_COLORS[theme];
   if (enterAt.size) {
     const now = performance.now(), map = new Map();
