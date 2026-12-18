@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 (in progress)
+- New: Find a topic box above the outline. Type words and pick a match to select it and show it on the map; it looks in labels, notes and kind words (type "claim" to list claims). Enter picks the first match, Escape clears.
+- The side panel has one more section, so every screen's side panel looks different; the Claims, Sources and Open questions screens are unchanged.
+
 ## 0.5.0 (2026.12.18)
 - New: topics can be an Idea, Claim, Question or Source. The kind shows as a word on the map and in the outline.
 - New: typed links (supports, contradicts, causes, related) are drawn on the map as dashed labeled curves, with an arrow when they point one way. Maps from older versions that already had links now show them.

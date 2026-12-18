@@ -42,6 +42,23 @@ export function studioIndex(editor) {
   };
 }
 
+/** Find topics: every word typed must appear in the topic's label, its note or its kind word. Label matches come first, then note matches. Pure of the DOM. */
+export function searchTopics(editor, query, limit = 30) {
+  const words = String(query).toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return { hits: [], total: 0 };
+  const hits = []; let total = 0;
+  for (const id of Object.keys(editor.layout.nodesById)) {
+    const label = (editor.measurement(id)?.label ?? '').toLowerCase(), info = editor.itemInfo(id), note = info.note.toLowerCase(), kind = KIND_WORD[info.kind].toLowerCase();
+    let rank = 0, ok = true;
+    for (const w of words) {
+      if (label.startsWith(w)) rank += 3; else if (label.includes(w)) rank += 2; else if (note.includes(w)) rank += 1; else if (kind.startsWith(w) && info.kind !== 'idea') rank += 1; else { ok = false; break; }
+    }
+    if (!ok) continue; total += 1;
+    hits.push({ id, kind: info.kind, label: editor.measurement(id)?.label ?? id, rank });
+  }
+  hits.sort((a, b) => b.rank - a.rank || a.label.localeCompare(b.label));
+  return { hits: hits.slice(0, limit), total };
+}
+
 export function createStudio(ctx) {
   const { $, getEditor, afterEdit, announce, showMap } = ctx;
   let view = 'map', claimId = null, pending = null; // pending: { from, type } while a link target is being picked
@@ -133,6 +150,16 @@ export function createStudio(ctx) {
     announce(next === 'map' ? 'Map view.' : `${$('view-tabs').querySelector(`[data-view=${next}]`).textContent} view.`);
   }
   for (const b of $('view-tabs').children) b.onclick = () => setView(b.dataset.view);
+  // Find a topic: results are plain text buttons; choosing one selects it and shows it on the map.
+  const findInput = $('find-input'), findList = $('find-results'), findNote = $('find-status');
+  function renderFind() {
+    const q = findInput.value, { hits, total } = searchTopics(ed(), q);
+    findList.replaceChildren(...hits.map((h0) => { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.textContent = taggedLabel(h0.kind, h0.label);
+      b.onclick = () => { ed().select(h0.id); showMap(); }; li.append(b); return li; }));
+    findNote.textContent = !q.trim() ? '' : total === 0 ? 'No topic matches.' : total > hits.length ? `${total} topics match; showing the first ${hits.length}. Type more words to narrow.` : `${total} topic${total === 1 ? '' : 's'} match.`;
+  }
+  findInput.oninput = renderFind;
+  findInput.onkeydown = (e) => { if (e.key === 'Escape') { findInput.value = ''; renderFind(); e.stopPropagation(); } else if (e.key === 'Enter') { const first = findList.querySelector('button'); if (first) { e.preventDefault(); first.click(); } } };
   return {
     get view() { return view; }, setView, cancelLink() { if (pending) { pending = null; renderDetails(true); announce('Link cancelled.'); return true; } return false; },
     refresh() { renderDetails(); renderStudio(); },

@@ -41,3 +41,13 @@ test('typed-link list is kept across renames and new topics, and rebuilt after d
   e.undo(); assert.equal(e.crossLinks.length, 1);
   e.removeLink(e.crossLinks[0].id); assert.equal(e.crossLinks.length, 0);
 });
+import { searchTopics } from '../src/js/browser/studio.js';
+test('search finds label, note and kind words, label matches first, every word must match', () => {
+  const e = make(); e.setKind('c1', 'claim'); e.setNote('i1', 'mentions claim two in passing');
+  const names = (q) => searchTopics(e, q).hits.map((h) => h.id);
+  assert.deepEqual(names('source'), ['s1']);
+  assert.deepEqual(names('claim').slice(0, 3), ['c1', 'c2', 'i1']);
+  assert.deepEqual(names('claim two'), ['c2', 'i1']);
+  assert.deepEqual(names('zzz'), []); assert.deepEqual(searchTopics(e, '   ').hits, []);
+  assert.equal(searchTopics(e, 'o', 2).total > 2, true);
+});
