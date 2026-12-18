@@ -73,6 +73,12 @@ try{for(const width of [360,1280]){
   for(let i=0;i<8&&$('outline').children.length>2;i++){$('undo').click();await wait();}
   check($('outline').children.length===2&&names()==='R1|C2',`${width}: Undo takes every move back: ${names()}`);
  }
+ { // fold with Space
+  const fire=(target,k,o={})=>{const e=new w.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...o});target.dispatchEvent(e);return e;},count=()=>$('outline').children.length;
+  $('outline').children[0].click();canvas.focus();fire(canvas,' ');for(let i=0;i<10&&!d.querySelector('.fold-mark');i++)await wait();
+  check(count()===1&&d.querySelectorAll('.fold-mark').length===1&&d.querySelector('.fold-mark').textContent==='+1',`${width}: Space folds the center topic into a +1 mark`);
+  fire(canvas,' ');for(let i=0;i<10&&d.querySelector('.fold-mark');i++)await wait();check(count()===2&&!d.querySelector('.fold-mark'),`${width}: Space shows the branch again`);
+ }
  for(const value of ['left-to-right','right-to-left','top-to-bottom','bottom-to-top','radial']){
  $('layout').value=value;$('layout').dispatchEvent(new w.Event('change'));await wait();check($('outline').children.length===2&&!$('undo').disabled,`${width}: ${value}`);}
  $('zoom-in').click();await wait();const zoom=$('zoom-label').textContent;$('zoom-out').click();await wait();check(zoom!==$('zoom-label').textContent,`${width}: zoom`);

@@ -185,8 +185,28 @@ function applyTheme(next, save) {
 }
 applyTheme(theme, false);
 $('theme').onclick = () => { applyTheme(theme === 'dark' ? 'light' : 'dark', true); announce(theme === 'dark' ? 'Dark mode on.' : 'Light mode on.'); invalidate(); };
+// Folded topics show a small +N mark (N = topics hidden under it); tapping it opens the branch. Space on the map folds or opens the selected topic.
+let foldLayer = null, foldKey = null;
+function placeFoldMarks() {
+  const ids = editor.foldedIds; if (!foldLayer) foldLayer = $('fold-layer');
+  const key = ids.length ? `${editor.generation}|${view.x}|${view.y}|${view.scale}|${size?.width}` : ''; if (key === foldKey) return; foldKey = key;
+  if (!ids.length) { foldLayer.replaceChildren(); return; }
+  const vertical = /top|bottom/.test(editor.layoutMode), reverse = editor.layoutMode === 'right-to-left' || editor.layoutMode === 'bottom-to-top', fragment = document.createDocumentFragment();
+  for (const id of ids) {
+    const r = editor.layout.nodesById[id]; if (!r) continue;
+    const a = worldToViewport({ x: r.x, y: r.y }, view), w = r.width * view.scale, h = r.height * view.scale;
+    if (a.x > size.width + 40 || a.y > size.height + 40 || a.x + w < -40 || a.y + h < -40) continue;
+    const n = editor.hiddenCount(id), b = document.createElement('button'); b.type = 'button'; b.className = 'fold-mark'; b.textContent = `+${n}`; b.dataset.nodeId = id; b.tabIndex = -1;
+    const label = editor.measurement(id)?.label ?? ''; b.setAttribute('aria-label', `Show ${n} hidden ${n === 1 ? 'topic' : 'topics'} under ${label}`); b.title = `Show ${n} hidden ${n === 1 ? 'topic' : 'topics'}`;
+    const cx = vertical ? a.x + w / 2 : reverse ? a.x - 14 : a.x + w + 14, cy = vertical ? (reverse ? a.y - 14 : a.y + h + 14) : a.y + h / 2;
+    b.style.left = `${Math.round(cx)}px`; b.style.top = `${Math.round(cy)}px`;
+    b.onclick = (event) => { event.stopPropagation(); if (editor.editing) return; editor.toggleFold(id); announce('Branch shown.'); update(); reveal(); };
+    fragment.append(b);
+  }
+  foldLayer.replaceChildren(fragment);
+}
 function afterDraw() {
-  positionEditor(); diag.markFirstDraw();
+  placeFoldMarks(); positionEditor(); diag.markFirstDraw();
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
   $('view-hint').hidden = view.scale >= 1 || (studio && studio.view !== 'map');
 }
@@ -243,7 +263,7 @@ function zoomView(base, point, factor) {
 }
 let studio;
 function refreshOutline(focusSelected = false, followSelection = false) {
-  if (orderedGeneration !== editor.generation || orderedEditor !== editor) { ordered_cache = hierarchy(editor.document); orderedGeneration = editor.generation; orderedEditor = editor; }
+  if (orderedGeneration !== editor.generation || orderedEditor !== editor) { ordered_cache = hierarchy(editor.document).filter(({ node }) => !editor.isHidden(node.id)); orderedGeneration = editor.generation; orderedEditor = editor; }
   const ordered = ordered_cache;
   page = outlinePage(ordered, editor.selectedId, page, pageSize, focusSelected || followSelection);
   const fragment = document.createDocumentFragment();
@@ -256,7 +276,7 @@ function refreshOutline(focusSelected = false, followSelection = false) {
     if (node.parentId === null) button.setAttribute('aria-label', `Root topic: ${taggedLabel(kind, node.label)}`);
     button.setAttribute('role', 'treeitem'); button.setAttribute('aria-level', String(depth + 1));
     button.setAttribute('aria-selected', String(node.id === editor.selectedId));
-    if (counts.has(node.id)) button.setAttribute('aria-expanded', 'true');
+    if (counts.has(node.id) || editor.isFolded(node.id)) button.setAttribute('aria-expanded', String(!editor.isFolded(node.id)));
     button.setAttribute('aria-posinset', String(node.order + 1)); button.setAttribute('aria-setsize', String(counts.get(node.parentId)));
     button.tabIndex = node.id === editor.selectedId || (!hasSelected && node.id === visible[0].node.id) ? 0 : -1;
     button.style.paddingLeft = `${12 + Math.min(depth, 8) * 12}px`;
@@ -365,6 +385,10 @@ $('app').addEventListener('keydown', (event) => {
   else if (event.key === 'Tab' && event.target === canvas && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
     if (tabLeaves) { tabLeaves = false; return; } // Escape, then Tab, moves on to the next control as usual
     event.preventDefault(); if (action('addChild')?.ok) { beginEdit(); fresh = true; }
+  }
+  else if (event.key === ' ' && event.target === canvas && !event.ctrlKey && !event.metaKey && !event.altKey && editor.selectedId) {
+    event.preventDefault(); const id = editor.selectedId, name = editor.measurement(id)?.label ?? 'Topic', result = editor.toggleFold(id);
+    if (!result.ok) flash(result.error.message); else { announce(result.folded ? `Folded ${name}: ${editor.hiddenCount(id)} topics hidden. Space shows them.` : `Showing the branch under ${name}.`); update(); reveal(); }
   }
   else if (event.key === 'Escape' && event.target === canvas) tabLeaves = true;
   else if (event.target === canvas && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && editor.selectedId) { event.preventDefault(); beginEdit(event.key); }

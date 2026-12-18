@@ -37,18 +37,28 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
   const history = createCommandHistory(document, { idFactory, ...historyOptions });
   let current = history.getDocument(), selectedId = current.document.rootId, editing = null, mode = 'left-to-right';
   let layout, generation = 0;
+  const folded = new Set(); let hidden = null; // folded topics hide their whole branch; this is view state only (not saved, not part of Undo)
+  function computeHidden() {
+    hidden = null; if (!folded.size) return;
+    const kids = new Map(); for (const n of current.document.nodes) if (n.parentId != null) (kids.get(n.parentId) ?? kids.set(n.parentId, []).get(n.parentId)).push(n.id);
+    for (const id of [...folded]) if (!kids.has(id) || !current.document.nodes.some((n) => n.id === id)) folded.delete(id);
+    if (!folded.size) return; hidden = new Set(); const stack = [];
+    for (const id of folded) stack.push(...kids.get(id));
+    while (stack.length) { const id = stack.pop(); if (hidden.has(id)) continue; hidden.add(id); const k = kids.get(id); if (k) stack.push(...k); }
+  }
   const measurements = premeasured || new Map(); // premeasured: label sizes a big file's open already worked out in short steps
   let treeCache = null; // tree shape is reused for renames and layout switches; any structural change drops it
   function relayout(structural = true) {
-    if (structural || !treeCache) treeCache = prepareLayoutTree(current);
-    const sizes = new Map(), ids = new Set();
+    computeHidden(); const sizes = new Map(), ids = new Set();
     for (const node of current.document.nodes) {
       ids.add(node.id);
       if (measurements.get(node.id)?.label !== node.label) measurements.set(node.id, { label: node.label, ...measureLabel(node.label, measure) });
-      sizes.set(node.id, measurements.get(node.id));
+      if (!hidden?.has(node.id)) sizes.set(node.id, measurements.get(node.id));
     }
     for (const id of measurements.keys()) if (!ids.has(id)) measurements.delete(id);
-    const result = layoutValidatedDocument(current, mode === 'radial' ? { type: 'radial', trustedSizes: sizes, preparedTree: treeCache }
+    const shown = hidden ? { ...current, document: { ...current.document, nodes: current.document.nodes.filter((n) => !hidden.has(n.id)), relationships: current.document.relationships.filter((r) => !hidden.has(r.sourceId) && !hidden.has(r.targetId)) } } : current;
+    if (structural || !treeCache) treeCache = prepareLayoutTree(shown);
+    const result = layoutValidatedDocument(shown, mode === 'radial' ? { type: 'radial', trustedSizes: sizes, preparedTree: treeCache }
       : { type: 'tree', direction: mode, trustedSizes: sizes, preparedTree: treeCache });
     if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(' '));
     layout = result.layout; generation += 1;
@@ -77,7 +87,28 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     get mode() { return mode; }, get generation() { return generation; },
     
     measurement(id) { return measurements.get(id); },
-    select(id) { selectedId = current.document.nodes.some((n) => n.id === id) ? id : null; },
+    select(id) {
+      selectedId = current.document.nodes.some((n) => n.id === id) ? id : null;
+      if (selectedId && hidden?.has(selectedId)) { // a hidden topic (found by Find, or picked in a list) opens the branches above it
+        const byId = new Map(current.document.nodes.map((n) => [n.id, n])); for (let p = byId.get(selectedId).parentId; p != null; p = byId.get(p)?.parentId) folded.delete(p);
+        relayout(true);
+      }
+    },
+    isHidden(id) { return !!hidden && hidden.has(id); },
+    isFolded(id) { return folded.has(id); },
+    get foldedIds() { return [...folded]; },
+    hiddenCount(id) { // topics hidden under a folded topic
+      if (!folded.has(id)) return 0; const kids = new Map(); for (const n of current.document.nodes) if (n.parentId != null) (kids.get(n.parentId) ?? kids.set(n.parentId, []).get(n.parentId)).push(n.id);
+      let count = 0; const stack = [...(kids.get(id) ?? [])]; while (stack.length) { const k = stack.pop(); count += 1; stack.push(...(kids.get(k) ?? [])); } return count;
+    },
+    toggleFold(id = selectedId) { // Space on the map, or the +N mark
+      if (!current.document.nodes.some((n) => n.id === id)) return { ok: false, error: { message: 'Select a topic first.' } };
+      if (folded.has(id)) folded.delete(id);
+      else { if (!current.document.nodes.some((n) => n.parentId === id)) return { ok: false, error: { message: 'That topic has no branches to fold.' } }; folded.add(id); }
+      relayout(true); if (hidden?.has(selectedId)) selectedId = id;
+      return { ok: true, folded: folded.has(id) };
+    },
+    unfoldAll() { folded.clear(); relayout(true); },
     setLayout(value) {
       if (!['left-to-right', 'right-to-left', 'top-to-bottom', 'bottom-to-top', 'radial'].includes(value)) return false;
       mode = value; relayout(false); return true;
@@ -96,6 +127,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     cancelEdit() { editing = null; },
     addChild() {
       if (!selectedId) return { ok: false, error: { message: 'Select a parent node first.' } };
+      if (folded.has(selectedId)) { folded.delete(selectedId); }
       const result = track(accept(history.execute({ type: 'node.addChild', parentId: selectedId, label: 'New idea' }), true, true));
       if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
       return result;
@@ -110,6 +142,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       return result;
     },
     moveTopic(nodeId, parentId, index) { // one Undo step; used by drag to move and the Alt+arrow keys
+      folded.delete(parentId);
       const result = track(accept(history.execute({ type: 'node.reparent', nodeId, parentId, index }), true, true));
       if (result.ok) selectedId = nodeId;
       return result;
@@ -167,7 +200,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     },
     removeLink(id) { const result = track(accept(history.execute({ type: 'relationship.remove', relationshipId: id }), false)); return result; },
     navigate(key) {
-      const ordered = hierarchy(current), index = ordered.findIndex(({ node }) => node.id === selectedId);
+      const ordered = hierarchy(current).filter(({ node }) => !hidden?.has(node.id)), index = ordered.findIndex(({ node }) => node.id === selectedId);
       const item = ordered[index];
       if (key === 'Home' || !item) selectedId = current.document.rootId;
       else if (key === 'ArrowUp') selectedId = ordered[Math.max(0, index - 1)].node.id;
