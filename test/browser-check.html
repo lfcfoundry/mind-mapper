@@ -13,8 +13,12 @@ try{for(const width of [360,1280]){
  const rootColor=w.getComputedStyle(d.documentElement).getPropertyValue('--root-surface').trim();
  const rgb=rootColor.slice(1).match(/../g).map(hex=>parseInt(hex,16));
  // The empty-map welcome card moves the center topic up, so find the root by its painted surface color instead of assuming the middle.
- const area=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
- let rootPainted=false,sx=0,sy=0,count=0;for(let i=0;i<area.length;i+=4)if(area[i]===rgb[0]&&area[i+1]===rgb[1]&&area[i+2]===rgb[2]&&area[i+3]===255){rootPainted=true;const p=i/4;sx+=p%canvas.width;sy+=Math.floor(p/canvas.width);count++;}
+ // The first picture can land a little after the frame's load event on a cold start, so look again for up to 3 s (the wait is logged in the results).
+ let rootPainted=false,sx=0,sy=0,count=0,paintWait=0;
+ for(;;){const area=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;sx=0;sy=0;count=0;
+  for(let i=0;i<area.length;i+=4)if(area[i]===rgb[0]&&area[i+1]===rgb[1]&&area[i+2]===rgb[2]&&area[i+3]===255){rootPainted=true;const p=i/4;sx+=p%canvas.width;sy+=Math.floor(p/canvas.width);count++;}
+  if(rootPainted||paintWait>=3000)break;await wait();paintWait+=100;}
+ report.paintWaitMs=(report.paintWaitMs||[]).concat(paintWait);
  const rootX=stage.left+(sx/Math.max(count,1))/w.devicePixelRatio,rootY=stage.top+(sy/Math.max(count,1))/w.devicePixelRatio;
  check(rootPainted,`${width}: root surface actually painted`);
  check($('outline').children[0].getAttribute('aria-label').startsWith('Root topic:'),`${width}: accessible root`);
