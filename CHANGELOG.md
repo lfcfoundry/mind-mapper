@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.13.0 (2026.12.18)
+- New: paste a list. Copy an outline or bullet list from anywhere, select a topic and press Ctrl+V: each line becomes a topic under it, and indented lines become sub-topics. Bullets and numbers are dropped, up to 500 lines, and one Undo takes the whole paste back.
+
 ## 0.12.1 (2026.12.18)
 - Fixed: the Undo note sits a little higher so it never touches the view bar under it (checked at desktop and phone size).
 

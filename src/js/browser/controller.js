@@ -141,6 +141,19 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
       return result;
     },
+    pasteList(parentId, items) { // a pasted outline: [{ depth, label }]; depth 0 = child of parentId; one Undo step for the whole paste
+      if (!current.document.nodes.some((n) => n.id === parentId)) return { ok: false, error: { message: 'Select a topic to paste under.' } };
+      if (!items.length) return { ok: false, error: { message: 'There is nothing to paste.' } };
+      const stack = [parentId]; let result = null, added = 0;
+      for (const item of items) {
+        const parent = stack[Math.min(item.depth, stack.length - 1)]; stack.length = Math.min(item.depth, stack.length - 1) + 1;
+        const r = history.execute({ type: 'node.addChild', parentId: parent, label: item.label });
+        if (!r.ok) { for (let i = 0; i < added; i += 1) history.undo(); return { ok: false, error: { message: r.error?.message ?? 'Could not paste.' } }; }
+        result = r; added += 1; stack.push(r.document.document.nodes.at(-1).id);
+      }
+      folded.delete(parentId); order.push({ t: 'tree', n: added }); redoOrder.length = 0;
+      const done = accept(result, true, true); selectedId = parentId; return { ...done, added };
+    },
     moveTopic(nodeId, parentId, index) { // one Undo step; used by drag to move and the Alt+arrow keys
       folded.delete(parentId);
       const result = track(accept(history.execute({ type: 'node.reparent', nodeId, parentId, index }), true, true));
@@ -157,13 +170,13 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     undo() {
       const top = order.pop(); if (!top) return { ok: true, changed: false, document: history.getDocument() };
       redoOrder.push(top);
-      if (top.t === 'tree') return accept(history.undo());
+      if (top.t === 'tree') { for (let i = 1; i < (top.n ?? 1); i += 1) history.undo(); return accept(history.undo()); }
       top.after = snap(); restore(top.before); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
     },
     redo() {
       const top = redoOrder.pop(); if (!top) return { ok: true, changed: false, document: history.getDocument() };
       order.push(top);
-      if (top.t === 'tree') return accept(history.redo());
+      if (top.t === 'tree') { for (let i = 1; i < (top.n ?? 1); i += 1) history.redo(); return accept(history.redo()); }
       restore(top.after); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
     },
     kindOf(id) { return sidecar.items.get(id)?.kind ?? 'idea'; }, // no allocation: the map draw asks this for every visible topic
