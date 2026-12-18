@@ -91,7 +91,7 @@ footer { padding: 6px 18px; }
   header { padding: 8px 12px; } .brand { flex-direction: column; gap: 0; }
   .toolbar { padding: 4px 8px; } .toolbar .sep { display: none; }
   .toolbar .group { flex-wrap: wrap; }
-  .view-pill { bottom: 8px; }
+  .view-pill { bottom: 8px; } .view-pill button { padding-inline: 5px; }
   #node-tools button { padding-inline: 8px; }
 }
 
