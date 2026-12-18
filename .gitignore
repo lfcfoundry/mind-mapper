@@ -1,2 +1,5 @@
 # Generated single-file build output
 /dist/
+
+# Picture-gate scratch output
+*.actual.png

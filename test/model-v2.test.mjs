@@ -73,3 +73,41 @@ test('random edits then undo all the way return the exact starting file (version
     assert.equal(serializeV2(ed.model).json, start);
   }
 });
+
+test('studio edits: kinds, links, notes, statuses and quotes save, validate and undo in one order', () => {
+  const r = parseAnyMap(JSON.stringify(v1())); const start = serializeV2(r.model).json;
+  const ed = createEditor(r.document, measure, idf, { trustCandidate: true }, r.sidecar);
+  assert.ok(ed.setKind('a', 'claim').ok); assert.ok(ed.setKind('b', 'source').ok); assert.ok(ed.setKind('c', 'question').ok);
+  assert.ok(ed.setNote('a', 'because').ok); assert.ok(ed.setStatus('a', 'open').ok);
+  const q = ed.addQuote('b', 'Hotels fill up in May', 'p. 4'); assert.ok(q.ok);
+  assert.equal(ed.addQuote('a', 'x').ok, false); assert.equal(ed.setKind('b', 'idea').ok, false); assert.equal(ed.setKind('a', 'thought').ok, false);
+  const l = ed.addLink('b', 'a', 'contradicts'); assert.ok(l.ok, JSON.stringify(l));
+  let out = ed.model; assert.ok(validateV2(out).valid, JSON.stringify(validateV2(out).errors));
+  assert.equal(out.document.quotes[0].sourceId, 'b'); assert.equal(out.document.links.find((x) => x.id === l.id).type, 'contradicts');
+  assert.equal(toV1IfLossless(out).ok, false);
+  const text = serializeV2(out).json; const again = parseAnyMap(text); assert.ok(again.ok); assert.equal(serializeV2(again.model).json, text);
+  assert.ok(ed.removeQuote(q.id).ok); assert.equal(ed.model.document.quotes, undefined);
+  ed.undo(); assert.equal(ed.model.document.quotes.length, 1); ed.redo(); assert.equal(ed.model.document.quotes, undefined); ed.undo();
+  ed.select('b'); ed.deleteSelected(); assert.equal(ed.model.document.quotes, undefined); ed.undo(); assert.equal(ed.model.document.quotes.length, 1);
+  while (ed.canUndo) ed.undo();
+  assert.equal(serializeV2(ed.model).json, start); assert.equal(ed.canUndo, false);
+  while (ed.canRedo) ed.redo(); assert.ok(validateV2(ed.model).valid); assert.equal(ed.model.document.items.find((i) => i.id === 'a').kind, 'claim');
+});
+test('random studio edits then undo all the way return the exact starting file', () => {
+  let seed = 777; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  for (let run = 0; run < 25; run++) {
+    const r = parseAnyMap(JSON.stringify(v1())); const start = serializeV2(r.model).json;
+    const ed = createEditor(r.document, measure, idf, { trustCandidate: true }, r.sidecar);
+    for (let i = 0; i < 40; i++) {
+      const ids = Object.keys(ed.layout.nodesById), a = ids[rnd(ids.length)], b = ids[rnd(ids.length)]; ed.select(a);
+      const k = rnd(9);
+      if (k === 0) ed.addChild(); else if (k === 1 && a !== ed.rootId) ed.deleteSelected(); else if (k === 2) ed.setKind(a, ['idea', 'claim', 'question', 'source'][rnd(4)]);
+      else if (k === 3) ed.setNote(a, rnd(2) ? 'n' + i : ''); else if (k === 4) ed.setStatus(a, rnd(2) ? 'st' : '');
+      else if (k === 5 && a !== b) ed.addLink(a, b, ['related', 'supports', 'contradicts', 'causes'][rnd(4)]);
+      else if (k === 6) ed.addQuote(a, 'q' + i, 'p' + i); else if (k === 7 && rnd(2)) ed.undo(); else if (k === 8) ed.redo();
+      const v = validateV2(ed.model); assert.ok(v.valid, JSON.stringify(v.errors[0]));
+    }
+    while (ed.canUndo) ed.undo();
+    assert.equal(serializeV2(ed.model).json, start);
+  }
+});

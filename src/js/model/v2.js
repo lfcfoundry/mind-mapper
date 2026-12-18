@@ -10,7 +10,8 @@ export const SCHEMA_VERSION_2 = 2;
 export const ITEM_KINDS = Object.freeze(["idea", "claim", "question", "source"]);
 export const LINK_TYPES = Object.freeze(["contains", "related", "supports", "contradicts", "causes"]);
 const TYPED_WORDS = ["supports", "contradicts", "causes"];
-const DOC_FIELDS = ["id", "title", "rootId", "items", "links"];
+const DOC_FIELDS = ["id", "title", "rootId", "items", "links", "quotes"];
+const QUOTE_FIELDS = ["id", "sourceId", "text", "where"];
 const ITEM_FIELDS = ["id", "kind", "text", "note", "status"];
 const LINK_FIELDS = ["id", "from", "to", "type", "order", "label", "direction"];
 const NOTE_MAX = 10_000, STATUS_MAX = 64;
@@ -55,6 +56,19 @@ function checkV2(value) {
       inbound.set(lk.to, (inbound.get(lk.to) ?? 0) + 1);
     } else if (lk.order !== undefined) errors.push(err("LINK_FIELD_NOT_ALLOWED", path + ".order", "Only contains links have an order."));
   });
+  if (doc.quotes !== undefined) {
+    const used = new Set([...itemIds, ...doc.links.filter(isRecord).map((l) => l.id)]), kindOf = new Map(doc.items.filter(isRecord).map((it) => [it.id, it.kind]));
+    if (!Array.isArray(doc.quotes)) errors.push(err("LIST_INVALID", "$.document.quotes", "quotes must be a list."));
+    else doc.quotes.forEach((q, i) => {
+      const path = `$.document.quotes[${i}]`;
+      if (!isRecord(q)) { errors.push(err("QUOTE_INVALID", path, "Quote must be an object.")); return; }
+      for (const key of Object.keys(q)) if (!QUOTE_FIELDS.includes(key)) errors.push(err("FIELD_UNKNOWN", path + "." + key, "Unknown field."));
+      if (typeof q.id !== "string" || used.has(q.id)) errors.push(err("QUOTE_ID_INVALID", path + ".id", "Quote ID must be new text.")); else used.add(q.id);
+      if (kindOf.get(q.sourceId) !== "source") errors.push(err("QUOTE_SOURCE_INVALID", path + ".sourceId", "A quote must come from a source item."));
+      if (typeof q.text !== "string" || q.text.trim() === "" || cpLength(q.text) > NOTE_MAX) errors.push(err("QUOTE_TEXT_INVALID", path + ".text", "Quote text must be non-blank and at most 10,000 characters."));
+      if (q.where !== undefined && (typeof q.where !== "string" || q.where.trim() === "" || cpLength(q.where) > STATUS_MAX)) errors.push(err("QUOTE_WHERE_INVALID", path + ".where", "Where must be short non-blank text."));
+    });
+  }
   for (const it of doc.items) if (isRecord(it) && it.id !== doc.rootId && inbound.get(it.id) !== 1) errors.push(err("HOME_BRANCH_INVALID", "$.document.items", "Every item except the center needs exactly one contains link into it."));
   if (inbound.get(doc.rootId)) errors.push(err("ROOT_HAS_PARENT", "$.document.rootId", "The center item cannot be contained by another item."));
   if (errors.length) return { valid: false, errors };
@@ -66,7 +80,7 @@ function checkV2(value) {
 /** Version 2 document -> { document: v1 shape for the tree engine, sidecar: what v1 cannot hold }. */
 export function project(model) {
   const d = model.document, parent = new Map(), order = new Map(), homeLink = new Map();
-  const side = { items: new Map(), links: new Map(), homes: new Map() };
+  const side = { items: new Map(), links: new Map(), homes: new Map(), quotes: (d.quotes ?? []).map((q) => ({ ...q })) };
   for (const lk of d.links) if (lk.type === "contains") { parent.set(lk.to, lk.from); order.set(lk.to, lk.order); homeLink.set(lk.to, lk.id); }
   const nodes = d.items.map((it) => {
     const extra = {}; if (it.note !== undefined) extra.note = it.note; if (it.status !== undefined) extra.status = it.status;
@@ -116,7 +130,13 @@ export function fold(v1, sidecar) {
     const direction = s ? s.direction : r.direction; if (direction !== undefined) lk.direction = direction;
     links.push(lk);
   }
-  return { format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } };
+  return withQuotes({ format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } }, sidecar.quotes, new Set(items.map((i) => i.id)));
+}
+
+// Quotes follow their source: a quote whose source item is gone is left out (it returns if the delete is undone).
+function withQuotes(model, quotes, ids) {
+  const kept = (quotes ?? []).filter((q) => ids.has(q.sourceId)).map((q) => { const o = { id: q.id, sourceId: q.sourceId, text: q.text }; if (q.where !== undefined) o.where = q.where; return o; });
+  if (kept.length) model.document.quotes = kept; return model;
 }
 
 export function newMapV2(options = {}) {
@@ -147,12 +167,15 @@ export function serializeV2(model, trusted = false) {
   const d = model.document;
   const items = d.items.map((it) => { const o = { id: it.id, kind: it.kind, text: it.text }; if (it.note !== undefined) o.note = it.note; if (it.status !== undefined) o.status = it.status; return o; });
   const links = d.links.map((lk) => { const o = { id: lk.id, from: lk.from, to: lk.to, type: lk.type }; if (lk.order !== undefined) o.order = lk.order; if (lk.label !== undefined) o.label = lk.label; if (lk.direction !== undefined) o.direction = lk.direction; return o; });
-  return { ok: true, json: JSON.stringify({ format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } }, null, 2), errors: [] };
+  const out = { format: DOCUMENT_FORMAT, schemaVersion: SCHEMA_VERSION_2, document: { id: d.id, title: d.title, rootId: d.rootId, items, links } };
+  if (d.quotes?.length) out.document.quotes = d.quotes.map((q) => { const o = { id: q.id, sourceId: q.sourceId, text: q.text }; if (q.where !== undefined) o.where = q.where; return o; });
+  return { ok: true, json: JSON.stringify(out, null, 2), errors: [] };
 }
 
 /** Write a version 1 file when nothing would be lost (only ideas; contains and related links). */
 export function toV1IfLossless(model) {
   const { document, sidecar } = project(model);
+  if (sidecar.quotes.length) return { ok: false, reason: "this map has quotes" };
   for (const s of sidecar.items.values()) if (s.kind !== "idea" || s.note !== undefined || s.status !== undefined) return { ok: false, reason: "this map has claims, questions, sources, notes or statuses" };
   for (const s of sidecar.links.values()) if (s.type === "related" ? TYPED_WORDS.includes(s.label) : s.label !== s.type) return { ok: false, reason: "this map has typed links" };
   return { ok: true, document };

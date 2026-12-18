@@ -97,4 +97,5 @@ Same format name (`lfcfoundry.mindmap`), next version. A map is one set of **ite
 - Unknown fields fail loudly. Nothing is repaired.
 - Conversion from version 1: each node becomes an `idea` item; each parent-child becomes a `contains` link (id `contains-<child id>`, with dashes added if that id is taken) with the same order; each relationship becomes a link of type `related`, except a label exactly equal to `supports`, `contradicts` or `causes`, which becomes that type; the original label and direction are kept.
 - "Save as old version" (a version 1 file) is allowed only when nothing would be lost (only ideas, no notes or statuses, no typed links); it is not wired to a button in 0.4.0.
-- Files are written in one canonical order: items, then contains links, then other links.
+- Optional `document.quotes` (0.5.0): `{ id, sourceId, text, where? }`; `sourceId` must be an item of kind `source`, ids are unique across items, links and quotes, text is non-blank (up to 10,000 characters), `where` is short text (up to 64). A quote whose source is deleted is left out of the saved file and returns if the delete is undone. A file with quotes does not open in 0.4.0.
+- Files are written in one canonical order: items, then contains links, then other links, then quotes.
