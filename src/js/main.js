@@ -92,6 +92,7 @@ function replaceMap(loaded, message, built) {
   if (big) $('save-note').textContent = 'Autosave pending'; else saveNow();
   view = fitView(editor.layout.bounds, size.width, size.height);
   openedBig = loaded.document.document.nodes.length >= 5000;
+  if (openedBig) knownIds = null; // a big file does not pop all its topics in one by one (that animation redraws every topic each frame)
   update(); announce(message);
   if (big) setTimeout(saveNow);
 }
