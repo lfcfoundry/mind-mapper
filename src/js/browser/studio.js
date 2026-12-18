@@ -54,7 +54,7 @@ export function neighborsOf(editor, id) {
 export function searchTopics(editor, query, limit = 30) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return { hits: [], total: 0 };
   const hits = []; let total = 0;
-  for (const id of Object.keys(editor.layout.nodesById)) {
+  for (const { id } of editor.document.document.nodes) {
     const label = (editor.measurement(id)?.label ?? '').toLowerCase(), info = editor.itemInfo(id), note = info.note.toLowerCase(), kind = KIND_WORD[info.kind].toLowerCase();
     let rank = 0, ok = true;
     for (const w of words) {

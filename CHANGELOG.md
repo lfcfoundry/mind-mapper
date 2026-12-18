@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.0 (2026.12.18)
+- New: fold branches. Select a topic and press Space (on the map) to fold everything under it into a small "+N" mark beside the topic, where N is how many topics are hidden; press Space again, or tap the mark, to show them. Folded topics leave the outline and the arrow-key walk too. Adding under a folded topic, dropping a topic onto it, or finding a hidden topic opens it. Folding only changes the view: it is not saved in the file and is not part of Undo.
+
 ## 0.9.0 (2026.12.18)
 - New: drag a topic to move it. Drag over the middle of another topic and a dashed box says "Add inside"; drag over the top or bottom edge and a line shows it will land before or after. Let go and it moves, with the whole branch; Ctrl+Z puts it back in one step. Escape cancels. Dragging empty space still pans, and the center topic cannot be picked up. On phones, press and hold a topic for a moment to pick it up; a quick swipe still pans.
 - New: Alt + arrow keys move the selected topic: Up and Down reorder it, Left moves it out beside its parent, Right moves it under the topic above.

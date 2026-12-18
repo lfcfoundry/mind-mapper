@@ -176,3 +176,7 @@ button.mini { padding: 2px 8px; min-height: 28px; font-size: 12px; margin-left: 
 .drop-mark.line.flat::before { left: -4px; top: -3px; } .drop-mark.line.flat::after { right: -4px; top: -3px; }
 .drop-mark.line.tall::before { left: -3px; top: -4px; } .drop-mark.line.tall::after { left: -3px; bottom: -4px; }
 .drop-mark.same { opacity: .35; }
+/* Fold marks */
+#fold-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.fold-mark { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; min-width: 30px; min-height: 28px; padding: 0 8px; border-radius: 14px; border: 2px solid var(--accent); background: var(--surface); color: var(--ink); font: 700 12px/1 system-ui, sans-serif; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+.fold-mark:hover, .fold-mark:focus-visible { background: var(--accent-surface); }
