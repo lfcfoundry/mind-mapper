@@ -9,6 +9,7 @@ import { layoutTreeAsync } from './layout/layout.js';
 import { renderMap, renderMapSteps, branchIndexes, branchIndexesStepper } from './browser/renderer.js';
 import { workerDrawSupported, startWorkerDraw } from './browser/worker-draw.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
+import { dropTarget, keyboardMove } from './browser/drag.js';
 import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
 const $ = (id) => document.getElementById(id);
@@ -351,7 +352,11 @@ $('app').addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())) {
     event.preventDefault(); action(event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo'); return;
   }
+  if (event.key === 'Escape' && gesture?.drag) { event.preventDefault(); endDrag(false); return; }
   if (!(event.target === canvas || event.target.closest('#outline'))) return;
+  if (event.altKey && !event.ctrlKey && !event.metaKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+    event.preventDefault(); keyMove({ ArrowUp: 'earlier', ArrowDown: 'later', ArrowLeft: 'out', ArrowRight: 'in' }[event.key]); return;
+  }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) {
     event.preventDefault(); editor.navigate(event.key); update(); reveal();
     if (event.target !== canvas) refreshOutline(true);
@@ -378,8 +383,12 @@ canvas.onpointerdown = (event) => {
     event.preventDefault(); $('label-input').focus({ preventScroll: true }); return;
   }
   canvas.focus({ preventScroll: true }); canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, local(event));
-  if (pointers.size === 1) gesture = { start: local(event), base: { ...view }, moved: false, pinch: false };
-  if (pointers.size === 2) { const info = pair(); gesture = { ...gesture, pinch: true, base: { ...view }, ...info }; }
+  if (pointers.size === 1) {
+    const cand = hitTest(editor.layout, local(event), view), isRoot = cand === editor.rootId;
+    gesture = { start: local(event), base: { ...view }, moved: false, pinch: false, cand: cand && !isRoot ? cand : null, touch: event.pointerType !== 'mouse', drag: null, timer: 0 };
+    if (gesture.cand && gesture.touch) { const g = gesture; g.timer = setTimeout(() => { g.timer = 0; if (gesture === g && !g.moved && !g.pinch) { navigator.vibrate?.(12); startDrag(g, g.start); } }, 380); } // phones: press and hold to pick a topic up
+  }
+  if (pointers.size === 2) { if (gesture?.timer) clearTimeout(gesture.timer); if (gesture?.drag) endDrag(false); const info = pair(); gesture = { ...gesture, cand: null, drag: null, pinch: true, base: { ...view }, ...info }; }
 };
 canvas.onpointermove = (event) => {
   if (!pointers.has(event.pointerId) || !gesture) return;
@@ -388,12 +397,61 @@ canvas.onpointermove = (event) => {
     const info = pair(); view = pan(zoomView(gesture.base, gesture.center, info.distance / Math.max(1, gesture.distance)), info.center.x - gesture.center.x, info.center.y - gesture.center.y); invalidate();
   } else if (!gesture.pinch) {
     const dx = point.x - gesture.start.x, dy = point.y - gesture.start.y;
-    if (Math.hypot(dx, dy) > 8) gesture.moved = true;
+    if (gesture.drag) { moveDrag(point); return; }
+    if (Math.hypot(dx, dy) > 8) { gesture.moved = true; if (gesture.timer) { clearTimeout(gesture.timer); gesture.timer = 0; } }
+    if (gesture.moved && gesture.cand && !gesture.touch) { startDrag(gesture, point); return; } // mouse: dragging a topic moves it; dragging empty space still pans
     if (gesture.moved) { view = pan(gesture.base, dx, dy); invalidate(); }
   }
 };
+// ---- Drag to move: a ghost follows the pointer, the landing spot is shown before you let go, and the drop is one Undo step.
+let dragLayer = null;
+function dragParts() {
+  if (!dragLayer) { dragLayer = $('drag-layer'); dragLayer.innerHTML = '<div class="drag-ghost"></div><div class="drop-mark"></div>'; }
+  return { ghost: dragLayer.children[0], mark: dragLayer.children[1] };
+}
+function startDrag(g, point) {
+  g.drag = { id: g.cand, target: null }; g.moved = true; editor.select(g.cand); update();
+  const node = editor.document.document.nodes.find((n) => n.id === g.cand), { ghost } = dragParts();
+  ghost.textContent = [...node.label].length > 40 ? [...node.label].slice(0, 40).join('') + '…' : node.label; dragLayer.hidden = false; ghost.hidden = false;
+  announce(`Picked up ${node.label}. Move it over a topic, then let go. Escape cancels.`); moveDrag(point);
+}
+function moveDrag(point) {
+  const { ghost, mark } = dragParts(), d = gesture.drag, vertical = /top|bottom/.test(editor.layoutMode);
+  ghost.style.transform = `translate(${Math.round(point.x + 18)}px, ${Math.round(point.y + 26)}px)`;
+  const t = dropTarget(editor.layout, editor.document.document.nodes, d.id, viewportToWorld(point, view), vertical); d.target = t && !t.noop ? t : null;
+  mark.className = 'drop-mark'; mark.hidden = !t;
+  if (!t) return;
+  if (t.kind === 'child') {
+    const a = worldToViewport({ x: t.rect.x, y: t.rect.y }, view); mark.classList.add('inside');
+    Object.assign(mark.style, { left: `${a.x - 5}px`, top: `${a.y - 5}px`, width: `${t.rect.width * view.scale + 10}px`, height: `${t.rect.height * view.scale + 10}px` });
+  } else {
+    const a = worldToViewport({ x: t.line.x1, y: t.line.y1 }, view), b = worldToViewport({ x: t.line.x2, y: t.line.y2 }, view); const flat = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+    mark.classList.add('line', flat ? 'flat' : 'tall');
+    Object.assign(mark.style, { left: `${Math.min(a.x, b.x) - (flat ? 0 : 2)}px`, top: `${Math.min(a.y, b.y) - (flat ? 2 : 0)}px`, width: flat ? `${Math.abs(b.x - a.x)}px` : '4px', height: flat ? '4px' : `${Math.abs(b.y - a.y)}px` });
+  }
+  if (t.noop) mark.classList.add('same');
+}
+function endDrag(drop) {
+  const d = gesture?.drag; if (!d) return; gesture.drag = null; if (gesture.timer) clearTimeout(gesture.timer);
+  if (dragLayer) dragLayer.hidden = true;
+  if (!drop || !d.target) { announce(drop ? 'Dropped where it already was. Nothing moved.' : 'Move cancelled.'); return; }
+  const nodes = editor.document.document.nodes, label = (id) => nodes.find((n) => n.id === id).label;
+  const moved = label(d.id), where = label(d.target.parentId), kind = d.target.kind;
+  const result = editor.moveTopic(d.id, d.target.parentId, d.target.index);
+  if (!result.ok) { flash(result.error.message); return; }
+  announce(kind === 'child' ? `Moved “${moved}” under “${where}”. Ctrl+Z undoes it.` : `Moved “${moved}” ${kind} “${label(d.target.targetId)}”. Ctrl+Z undoes it.`); markChanged(); update(); reveal();
+}
+function keyMove(step) {
+  const id = editor.selectedId, to = id && keyboardMove(editor.document.document.nodes, id, step);
+  if (!to) { announce('It cannot move that way.'); return; }
+  const result = editor.moveTopic(id, to.parentId, to.index);
+  if (!result.ok) { flash(result.error.message); return; }
+  announce(`Moved ${step === 'in' ? 'under the topic above' : step === 'out' ? 'out beside its parent' : step}. Ctrl+Z undoes it.`); markChanged(); update(); reveal();
+}
 function release(event, cancel = false) {
   if (!pointers.has(event.pointerId)) return;
+  if (gesture?.drag) endDrag(!cancel);
+  if (gesture?.timer) { clearTimeout(gesture.timer); gesture.timer = 0; }
   if (!cancel && pointers.size === 1 && gesture && !gesture.pinch && !gesture.moved) {
     editor.select(hitTest(editor.layout, local(event), view)); update();
     const selected = editor.document.document.nodes.find((n) => n.id === editor.selectedId);
@@ -486,3 +544,4 @@ function refreshExtras() {
   $('add').title = 'Add child (Tab or Insert)'; $('edit').title = 'Edit label (F2, or just start typing)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
 }
 ready = true; placeMoreMenu(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();
+if (location.hash === '#test-hooks') window.__mm = { get editor() { return editor; }, get view() { return view; } }; // lets the browser checks find topics on the canvas; does nothing otherwise

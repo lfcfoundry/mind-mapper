@@ -109,6 +109,11 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
       return result;
     },
+    moveTopic(nodeId, parentId, index) { // one Undo step; used by drag to move and the Alt+arrow keys
+      const result = track(accept(history.execute({ type: 'node.reparent', nodeId, parentId, index }), true, true));
+      if (result.ok) selectedId = nodeId;
+      return result;
+    },
     deleteSelected() {
       const node = current.document.nodes.find((n) => n.id === selectedId);
       const result = track(accept(history.execute({ type: 'node.deleteSubtree', nodeId: selectedId })));

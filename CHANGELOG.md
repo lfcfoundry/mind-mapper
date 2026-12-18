@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0 (2026.12.18)
+- New: drag a topic to move it. Drag over the middle of another topic and a dashed box says "Add inside"; drag over the top or bottom edge and a line shows it will land before or after. Let go and it moves, with the whole branch; Ctrl+Z puts it back in one step. Escape cancels. Dragging empty space still pans, and the center topic cannot be picked up. On phones, press and hold a topic for a moment to pick it up; a quick swipe still pans.
+- New: Alt + arrow keys move the selected topic: Up and Down reorder it, Left moves it out beside its parent, Right moves it under the topic above.
+- Checked in Chromium 156, Firefox 158 and WebKitGTK 2.54.5 with real mouse drags (and a real touch press-and-hold in Chromium); not yet tried on a real phone or the owner's laptop.
+
 ## 0.8.0 (2026.12.18)
 - New: keep typing. On the map, Tab adds a topic under the selected one and Enter adds the next one beside it; the new topic opens for typing at once. While typing a new topic, Enter saves and adds the next one, Tab saves and adds one under. Starting to type on a selected topic renames it. Escape on a new topic drops it. Escape, then Tab, leaves the map. Keys between ideas: about 3 before, 1 now.
 - New: edit right on the topic. The box sits over the topic in its own font and size and grows as you type; Save and Cancel stay as small labeled buttons under the dashed frame. On phones the box docks above the keyboard with Next idea and Add under buttons.

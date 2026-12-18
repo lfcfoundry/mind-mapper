@@ -60,6 +60,19 @@ try{for(const width of [360,1280]){
   fire(input,'Escape');for(let i=0;i<6&&count()>2;i++){$('undo').click();await wait();}
   check(count()===2,`${width}: keep-typing checks left the map as they found it`);
  }
+ { // move with the keyboard: Alt + arrows
+  const input=$('label-input'),fire=(target,k,o={})=>{const e=new w.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...o});target.dispatchEvent(e);return e;},names=()=>Array.from($('outline').children).map(b=>(b.textContent.includes('Child topic')?'C':b.textContent.includes('D2')?'D':'R')+b.getAttribute('aria-level')).join('|');
+  $('outline').children[0].click();canvas.focus();fire(canvas,'Tab');input.value='D2';fire(input,'Enter');fire(input,'Escape');await wait();
+  check(names()==='R1|C2|D2',`${width}: two topics under the center before moving: ${names()}`);
+  $('outline').children[2].click();canvas.focus();
+  check(fire(canvas,'ArrowUp',{altKey:true}).defaultPrevented&&names()==='R1|D2|C2',`${width}: Alt+Up moves the topic earlier`);
+  fire(canvas,'ArrowDown',{altKey:true});check(names()==='R1|C2|D2',`${width}: Alt+Down moves it later`);
+  fire(canvas,'ArrowRight',{altKey:true});check(names()==='R1|C2|D3',`${width}: Alt+Right moves it under the topic above`);
+  fire(canvas,'ArrowLeft',{altKey:true});check(names()==='R1|C2|D2',`${width}: Alt+Left moves it out beside its parent`);
+  fire(canvas,'ArrowLeft',{altKey:true});check(/cannot move/.test($('app-status').textContent),`${width}: a move that is not possible says so`);
+  for(let i=0;i<8&&$('outline').children.length>2;i++){$('undo').click();await wait();}
+  check($('outline').children.length===2&&names()==='R1|C2',`${width}: Undo takes every move back: ${names()}`);
+ }
  for(const value of ['left-to-right','right-to-left','top-to-bottom','bottom-to-top','radial']){
  $('layout').value=value;$('layout').dispatchEvent(new w.Event('change'));await wait();check($('outline').children.length===2&&!$('undo').disabled,`${width}: ${value}`);}
  $('zoom-in').click();await wait();const zoom=$('zoom-label').textContent;$('zoom-out').click();await wait();check(zoom!==$('zoom-label').textContent,`${width}: zoom`);
