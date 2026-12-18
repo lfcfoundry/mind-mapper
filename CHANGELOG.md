@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.1 (2026.12.18)
+- Fixed: the Undo note sits a little higher so it never touches the view bar under it (checked at desktop and phone size).
+
+## 0.12.0 (2026.12.18)
+- Changed: deleting a branch of 20 topics or fewer no longer asks "are you sure". It deletes at once and shows a note with an Undo button for 10 seconds (Ctrl+Z works too). Bigger branches still ask first. Needs the owner's approval because it changes the visual design standard's "keep confirmation" line (the standard is updated in the same change).
+
+## 0.11.0 (2026.12.18)
+- New: topics glide. When the map re-arranges (a move, a fold, a new or deleted topic, a layout change), topics and their lines slide to the new place in 0.2 seconds instead of jumping. Only maps up to 400 topics glide, and nothing glides if the device asks for reduced motion.
+
 ## 0.10.0 (2026.12.18)
 - New: fold branches. Select a topic and press Space (on the map) to fold everything under it into a small "+N" mark beside the topic, where N is how many topics are hidden; press Space again, or tap the mark, to show them. Folded topics leave the outline and the arrow-key walk too. Adding under a folded topic, dropping a topic onto it, or finding a hidden topic opens it. Folding only changes the view: it is not saved in the file and is not part of Undo.
 
