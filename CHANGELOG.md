@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 (2026.12.17)
+- New file version: a map is now saved as items joined by typed links (file version 2; same format name). Old maps open and convert automatically, and the note under the map says so. Saving writes the new version, so a 0.4.0 file does not open in 0.3.0 or earlier.
+- The look and every action are unchanged. Kinds (claim, question, source), notes, statuses and the typed links supports, contradicts and causes are already kept in the file and survive editing; the screens that create them come in 0.5.0.
+- Autosave moved to a new browser slot; a map autosaved by 0.3.0 is still found and used until you edit it.
+
 ## 0.3.0 (2026.12.17)
 - Phone: the toolbar is now one row (File, Add child, Edit label, More) instead of three, so the map is much taller; Layout, Delete branch, Undo, Redo and Dark mode are under More.
 - New: each top-level branch has its own color and number (a numbered badge on the map, "1 ·" in the outline), so color is never the only cue.

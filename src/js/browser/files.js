@@ -1,6 +1,7 @@
-import { parseDocument, serializeDocument } from '../model/index.js';
+import { parseAnyMap, serializeV2 } from '../model/index.js';
 
-export const AUTOSAVE_KEY = 'mind-mapper:autosave:v1';
+export const AUTOSAVE_KEY = 'mind-mapper:autosave:v2';
+export const AUTOSAVE_KEY_V1 = 'mind-mapper:autosave:v1';
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 // Safe download name from the map title: letters, digits, dash, underscore; never empty.
@@ -12,20 +13,20 @@ export function fileNameFor(title) {
 // Turns file text into a document, or a plain-words error.
 export function loadFromText(text) {
   if (typeof text !== 'string' || !text.trim()) return { ok: false, message: 'That file is empty.' };
-  const result = parseDocument(text);
+  const result = parseAnyMap(text);
   if (!result.ok) return { ok: false, message: `That file is not a valid Mind Mapper map (${result.errors[0]?.message ?? 'unreadable'}).` };
-  return { ok: true, document: result.document };
+  return { ok: true, document: result.document, model: result.model, sidecar: result.sidecar, converted: result.converted };
 }
 
-export function toFileText(document) {
-  const result = serializeDocument(document);
+export function toFileText(model, trusted = false) {
+  const result = serializeV2(model, trusted);
   return result.ok ? { ok: true, text: result.json } : { ok: false, message: 'This map cannot be saved: ' + result.errors[0].message };
 }
 
 export function readAutosave(storage) {
-  try { const text = storage.getItem(AUTOSAVE_KEY); return text ? loadFromText(text) : null; } catch { return null; }
+  try { const text = storage.getItem(AUTOSAVE_KEY) ?? storage.getItem(AUTOSAVE_KEY_V1); return text ? loadFromText(text) : null; } catch { return null; }
 }
-export function writeAutosave(storage, document) {
-  const out = toFileText(document); if (!out.ok) return false;
+export function writeAutosave(storage, model) {
+  const out = toFileText(model, true); if (!out.ok) return false;
   try { storage.setItem(AUTOSAVE_KEY, out.text); return true; } catch { return false; }
 }

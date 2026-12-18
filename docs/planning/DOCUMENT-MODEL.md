@@ -78,3 +78,23 @@ Only schema version 1 is supported. No migration is implemented yet; unsupported
 - Self-links are disallowed.
 - There is no migration chain or unknown-field preservation.
 - This layer has no editing commands, deletion behavior, indexes exposed to callers, or storage mechanism.
+
+## Version 2 (schemaVersion 2, Mind Mapper 0.4.0)
+
+Same format name (`lfcfoundry.mindmap`), next version. A map is one set of **items** joined by typed **links**. Version 1 stays readable: it converts on open, and saving always writes version 2.
+
+```json
+{ "format": "lfcfoundry.mindmap", "schemaVersion": 2,
+  "document": { "id": "d", "title": "Trip", "rootId": "r",
+    "items": [ { "id": "r", "kind": "idea", "text": "Plan" } ],
+    "links": [ { "id": "contains-a", "from": "r", "to": "a", "type": "contains", "order": 0 },
+               { "id": "x1", "from": "c", "to": "b", "type": "supports", "label": "supports", "direction": "directed" } ] } }
+```
+
+- Item fields: `id`, `kind` (idea, claim, question, source), `text`, optional `note` (up to 10,000 characters), optional `status` (short text, up to 64). 0.4.0 keeps and saves kinds, notes and statuses but its screens only create ideas.
+- Link fields: `id`, `from`, `to`, `type` (contains, related, supports, contradicts, causes), `order` (contains only, whole number), optional `label` and `direction` (directed or undirected; not on contains).
+- The `contains` links are the map's tree: every item except the center has exactly one, the center has none, no cycles, every item reachable. Tree rules, sizes (100,000 items, 500,000 links) and ID rules are the version 1 checks, run on a projection of the tree.
+- Unknown fields fail loudly. Nothing is repaired.
+- Conversion from version 1: each node becomes an `idea` item; each parent-child becomes a `contains` link (id `contains-<child id>`, with dashes added if that id is taken) with the same order; each relationship becomes a link of type `related`, except a label exactly equal to `supports`, `contradicts` or `causes`, which becomes that type; the original label and direction are kept.
+- "Save as old version" (a version 1 file) is allowed only when nothing would be lost (only ideas, no notes or statuses, no typed links); it is not wired to a button in 0.4.0.
+- Files are written in one canonical order: items, then contains links, then other links.

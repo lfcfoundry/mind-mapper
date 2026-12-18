@@ -1,4 +1,4 @@
-import { createDocument } from './model/create.js';
+import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, outlinePage } from './browser/controller.js';
 import { FONT } from './browser/measurement.js';
 import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
@@ -16,7 +16,7 @@ const diag = createDiagnostics();
 window.addEventListener('error', (e) => diag.logError('error', e.message, e.error?.stack ?? `${e.filename}:${e.lineno}`));
 window.addEventListener('unhandledrejection', (e) => diag.logError('promise', e.reason?.message ?? e.reason, e.reason?.stack ?? ''));
 try { new PerformanceObserver((list) => list.getEntries().forEach((x) => diag.addLongTask(x.duration))).observe({ type: 'longtask', buffered: true }); } catch { /* not supported here */ }
-const blank = () => createDocument({ id: 'session-map', rootId: 'root', rootLabel: 'My mind map' });
+const blank = () => { const model = newMapV2({ id: 'session-map', rootId: 'root', rootLabel: 'My mind map' }); return { ...project(model), model }; };
 let sequence = 0, usedIds = new Set(), editor, dirty = false, saveTimer = null, documentRevision = 0, openToken = 0;
 function nextId() { let id; do id = `node-${++sequence}`; while (usedIds.has(id)); usedIds.add(id); return id; }
 let widths = new Map();
@@ -30,14 +30,15 @@ async function premeasure(doc) {
     if (performance.now() - start > 4) { await new Promise((r) => setTimeout(r)); start = performance.now(); }
   }
 }
-function makeEditor(doc) {
+function makeEditor(loaded) {
+  const doc = loaded.document;
   usedIds = new Set(doc.document.nodes.map((n) => n.id).concat(doc.document.relationships.map((r) => r.id)));
-  return createEditor(doc, measureCached, nextId, { trustCandidate: true });
+  return createEditor(doc, measureCached, nextId, { trustCandidate: true }, loaded.sidecar);
 }
 let storage = null;
 try { storage = window.localStorage; } catch { /* restricted browser context; file save remains available */ }
 const restored = readAutosave(storage);
-editor = makeEditor(restored?.ok ? restored.document : blank());
+editor = makeEditor(restored?.ok ? restored : blank());
 if (!storage) $('save-note').textContent = 'Browser autosave unavailable · use Save file';
 else if (restored && !restored.ok) $('save-note').textContent = 'Browser autosave could not be read · open a saved file';
 let view = resetView(1, 1), size, frame = null, page = 0;
@@ -56,7 +57,7 @@ $('error-log').onclick = () => { download(`mind-mapper-errors-${stamp()}.txt`, d
 function flushAutosave() {
   if (saveTimer === null) return;
   clearTimeout(saveTimer); saveTimer = null;
-  const saved = diag.time('autosave', () => writeAutosave(storage, editor.document));
+  const saved = diag.time('autosave', () => writeAutosave(storage, editor.model));
   if (saved) $('save-note').textContent = dirty ? 'Unsaved file changes · autosaved in this browser' : 'Autosaved in this browser';
   else {
     $('save-note').textContent = storage ? 'Unsaved file changes · autosave failed; save a file' : 'Unsaved file changes · autosave unavailable; save a file';
@@ -68,10 +69,10 @@ function markChanged() {
   $('save-note').textContent = storage ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
   clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 400);
 }
-function replaceMap(doc, message) {
+function replaceMap(loaded, message) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
-  editor = makeEditor(doc); page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
-  const saved = writeAutosave(storage, doc);
+  editor = makeEditor(loaded); page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
+  const saved = writeAutosave(storage, loaded.model);
   $('save-note').textContent = saved ? 'Autosaved in this browser' : storage ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
   if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
   view = fitView(editor.layout.bounds, size.width, size.height);
@@ -97,7 +98,7 @@ $('file').onchange = async () => {
     announce('Opening...'); await premeasure(loaded.document);
     if (token !== openToken) return;
     if (documentRevision !== revision && !unsavedOk()) { announce('Open cancelled. Your current map is unchanged.'); return; }
-    replaceMap(loaded.document, `Opened ${file.name}.`);
+    replaceMap(loaded, loaded.converted ? `Opened ${file.name}. Converted from the older file version; saving writes the new version.` : `Opened ${file.name}.`);
   } catch (error) {
     if (token !== openToken) return;
     diag.logError('file read', error?.message ?? error, error?.stack ?? '');
@@ -105,7 +106,7 @@ $('file').onchange = async () => {
   }
 };
 $('save').onclick = () => {
-  const out = toFileText(editor.document); if (!out.ok) { announce(out.message); return; }
+  const out = toFileText(editor.model); if (!out.ok) { announce(out.message); return; }
   const name = fileNameFor(editor.document.document.title); download(name, out.text, 'application/json'); dirty = false; $('save-note').textContent = 'Saved as ' + name; announce(`Saved ${name}.`);
 };
 function positionEditor() {
