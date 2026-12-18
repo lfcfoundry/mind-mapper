@@ -76,6 +76,17 @@ The HTML outline must communicate the same node hierarchy, order, root, and sele
 - Acceptable: concise text buttons, restrained spacing, nearby relationship labels. Unacceptable: unlabeled decorative icons, rainbow connectors, gradients, and floating shadows that compete with content.
 - Acceptable: future visual exports reuse semantic typography, node, connector, and label conventions while omitting transient editor selection unless explicitly requested. Unacceptable: exports silently invent another palette or change relationship meaning.
 
+## Thinking-studio screens (0.5.0 amendment, awaiting owner approval)
+
+0.5.0 adds kinds, typed links and three screens. Every rule above still applies; these are the additions. Evidence: `test/picture/*/studio-*.png` and `phone-studio-claims.png` in all three test browsers, light and dark.
+
+- **View tabs.** One row of text tabs (Map, Claims, Sources, Open questions) directly under the tool bar, not floating. The active tab is bold with an accent underline and `aria-pressed="true"`; the underline is never the only cue.
+- **Kind tags.** A topic that is a claim, question or source carries its kind as text: a small bordered chip reading CLAIM, QUESTION or SOURCE on the top edge of the topic on Canvas, and the words "Claim · ", "Question · ", "Source · " before its label in the outline (also in its accessible name). Ideas carry no tag, so a plain mind map looks exactly as before. Kind never changes the node's size, fill or branch color.
+- **Typed links.** Supports, contradicts, causes and related links are drawn as thin neutral dashed curves, visibly different from the solid colored hierarchy lines, each with its type word written on a canvas-colored plate next to the path (plus ": label" when the user wrote one). Directed types end in a small filled arrowhead; related has none. Dash pattern differs by type so the pattern and the word agree. No link is distinguished by color alone.
+- **Topic details panel.** Below the outline: Kind, Status, Note, Link and Quick add as labeled native controls (select, text input, textarea, buttons). Linking is two labeled steps ("Link to…", then "Link here" on the other topic; Escape cancels) so it works without dragging or hover.
+- **Claims, Sources and Open questions screens.** Plain HTML on the neutral canvas, bordered surface panels with the same corner and spacing scale as the rest, headings of two sizes, kind chips as text, and every listed topic a text button that shows it in the map. Claims puts "Supports" and "Contradicts" in two side-by-side panels (stacked on phones). No decoration, no colored fills for meaning.
+- **Not covered by this amendment or tested in the cloud:** screen readers, forced colors, text enlargement and real phones. Cross-link label collisions with hierarchy lines are possible in dense maps; later work may add label placement.
+
 ## Required review checklist
 
 - [ ] Consult this standard before changing visual work; identify the affected Canvas, HTML, responsive, and future-export surfaces.

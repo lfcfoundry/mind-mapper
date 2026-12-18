@@ -9,11 +9,18 @@ const nodes = [{ id: 'r', parentId: null, order: 0, label: 'Plan the trip' }];
 nodes.push({ id: 'c0', parentId: 'a3', order: 0, label: 'A longer label that has to wrap onto a second line' });
 const sample = JSON.stringify({ format: 'lfcfoundry.mindmap', schemaVersion: 1, document: { id: 'd', title: 'Trip', rootId: 'r', nodes, relationships: [] } });
 const click = (sel) => `document.querySelector(${JSON.stringify(sel)}).click()`;
+const studio = readFileSync(root + 'test/picture/studio-sample.json', 'utf8');
 const states = [
   ['desktop-map', 1280, 800, ''], ['phone-map', 390, 800, ''], ['desktop-file-menu', 1280, 800, click('#file-menu summary')],
   ['desktop-dark', 1280, 800, click('#theme')], ['phone-dark', 390, 800, click('#theme')],
   ['desktop-welcome', 1280, 800, '', true], ['phone-welcome', 390, 800, '', true],
   ['desktop-editing', 1280, 800, "document.getElementById('app').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))"],
+  ['studio-map', 1280, 800, "document.getElementById('fit').click()", false, true],
+  ['studio-map-dark', 1280, 800, "document.getElementById('theme').click();document.getElementById('fit').click()", false, true],
+  ['studio-claims', 1280, 800, click('[data-view=claims]'), false, true],
+  ['studio-sources', 1280, 800, click('[data-view=sources]'), false, true],
+  ['studio-questions', 1280, 800, click('[data-view=questions]'), false, true],
+  ['phone-studio-claims', 390, 800, click('[data-view=claims]'), false, true],
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const s = await wkSession(); console.log('webkitgtk', s.caps.browserVersion); let failed = false;
@@ -21,11 +28,11 @@ async function fit(w, h) { // make the page viewport exactly w x h
   await s.size(w, h); for (let i = 0; i < 4; i++) { const [iw, ih] = await s.eval('return [innerWidth, innerHeight]'); if (iw === w && ih === h) return true; await s.size(w + (w - iw), h + (h - ih)); } return false;
 }
 const url = 'file://' + root + 'dist/mind-mapper.html';
-for (const [state, w, h, act, empty] of states) {
+for (const [state, w, h, act, empty, alt] of states) {
   if (!(await fit(w, h))) console.log('  (viewport not exact for', state + ')');
   await s.go(url); await s.eval('try{localStorage.clear()}catch(e){}'); await s.go(url);
   if (!empty) {
-    await s.eval("const dt=new DataTransfer();dt.items.add(new File([arguments[0]],'trip.json'));const i=document.getElementById('file');i.files=dt.files;i.dispatchEvent(new Event('change'));", [sample]);
+    await s.eval("const dt=new DataTransfer();dt.items.add(new File([arguments[0]],'trip.json'));const i=document.getElementById('file');i.files=dt.files;i.dispatchEvent(new Event('change'));", [alt ? studio : sample]);
     for (let k = 0; k < 100 && !/Opened/.test(await s.eval("return document.getElementById('app-status').textContent")); k++) await sleep(100);
   }
   await s.eval("document.getElementById('app-status').textContent='Ready';document.getElementById('save-note').textContent='';");

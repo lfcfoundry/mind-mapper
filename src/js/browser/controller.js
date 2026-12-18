@@ -46,7 +46,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(' '));
     layout = result.layout; generation += 1;
   }
-  let metaVersion = 0;
+  let metaVersion = 0, linkCache = null;
   function track(result) { if (result.ok && result.changed) { order.push({ t: 'tree' }); redoOrder.length = 0; } return result; }
   function meta(mutate) { const before = snap(); mutate(); order.push({ t: 'meta', before }); redoOrder.length = 0; metaVersion += 1; return { ok: true, changed: true }; }
   function setField(id, field, text, max) {
@@ -110,6 +110,14 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       order.push(top);
       if (top.t === 'tree') return accept(history.redo());
       restore(top.after); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
+    },
+    itemInfo(id) { const s = sidecar.items.get(id); return { kind: s?.kind ?? 'idea', note: s?.note ?? '', status: s?.status ?? '' }; },
+    get quotes() { return sidecar.quotes.filter((q) => current.document.nodes.some((n) => n.id === q.sourceId)); },
+    // Typed links (everything except contains) as { id, from, to, type, label, directed }, in file order.
+    get crossLinks() {
+      if (linkCache && linkCache.doc === current && linkCache.meta === metaVersion) return linkCache.list;
+      const list = current.document.relationships.map((r) => { const s = sidecar.links.get(r.id); return { id: r.id, from: r.sourceId, to: r.targetId, type: s ? s.type : (['supports', 'contradicts', 'causes'].includes(r.label) ? r.label : 'related'), label: r.label, directed: r.direction === 'directed' }; });
+      linkCache = { doc: current, meta: metaVersion, list }; return list;
     },
     get studioVersion() { return generation * 100000 + metaVersion; },
     // Studio edits (kinds, notes, statuses, quotes, typed links). Each returns { ok, ... } and is one undo step.

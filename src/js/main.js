@@ -2,6 +2,7 @@ import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, outlinePage } from './browser/controller.js';
 import { FONT } from './browser/measurement.js';
 import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, MAX_FILE_BYTES } from './browser/files.js';
+import { createStudio, taggedLabel } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
 import { renderMap } from './browser/renderer.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
@@ -134,7 +135,7 @@ $('theme').onclick = () => { applyTheme(theme === 'dark' ? 'light' : 'dark', tru
 function draw() {
   frame = null; diag.time('draw', () => renderMap(context, editor, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); positionEditor(); diag.markFirstDraw();
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
-  $('view-hint').hidden = view.scale >= 1;
+  $('view-hint').hidden = view.scale >= 1 || (studio && studio.view !== 'map');
 }
 function invalidate() { if (frame === null) frame = requestAnimationFrame(draw); }
 let ordered_cache = null, orderedGeneration = -1, orderedEditor = null; // outline order only changes when the map does
@@ -142,6 +143,7 @@ function zoomView(base, point, factor) {
   // Keep an already smaller view after resize/document edits from jumping inward.
   return zoomAt(base, point, factor, Math.min(base.scale, minimumZoom(editor.layout.bounds, size.width, size.height)));
 }
+let studio;
 function refreshOutline(focusSelected = false, followSelection = false) {
   if (orderedGeneration !== editor.generation || orderedEditor !== editor) { ordered_cache = hierarchy(editor.document); orderedGeneration = editor.generation; orderedEditor = editor; }
   const ordered = ordered_cache;
@@ -152,8 +154,8 @@ function refreshOutline(focusSelected = false, followSelection = false) {
   const visible = ordered.slice(page * pageSize, (page + 1) * pageSize);
   const hasSelected = visible.some(({ node }) => node.id === editor.selectedId);
   for (const { node, depth } of visible) {
-    const button = document.createElement('button'); button.type = 'button'; button.textContent = node.label;
-    if (node.parentId === null) button.setAttribute('aria-label', `Root topic: ${node.label}`);
+    const button = document.createElement('button'); button.type = 'button'; const kind = editor.itemInfo(node.id).kind; button.textContent = taggedLabel(kind, node.label);
+    if (node.parentId === null) button.setAttribute('aria-label', `Root topic: ${taggedLabel(kind, node.label)}`);
     button.setAttribute('role', 'treeitem'); button.setAttribute('aria-level', String(depth + 1));
     button.setAttribute('aria-selected', String(node.id === editor.selectedId));
     if (counts.has(node.id)) button.setAttribute('aria-expanded', 'true');
@@ -178,7 +180,7 @@ function update(focusOutline = false) {
   $('add').disabled = !editor.selectedId; $('edit').disabled = !editor.selectedId;
   $('read-selected').disabled = !editor.selectedId;
   $('delete').disabled = !editor.selectedId || editor.selectedId === editor.rootId;
-  refreshOutline(focusOutline, true); refreshExtras(); invalidate();
+  refreshOutline(focusOutline, true); refreshExtras(); invalidate(); if (typeof studio !== 'undefined') studio.refresh();
 }
 function reveal() {
   const node = editor.layout.nodesById[editor.selectedId]; if (!node) return;
@@ -235,6 +237,7 @@ $('app').addEventListener('keydown', (event) => {
   // Respect input composition and controls that already consumed the key.
   if (event.defaultPrevented || event.isComposing) return;
   if (editor.editing && event.key === 'Escape') { event.preventDefault(); cancelEdit(); return; }
+  if (event.key === 'Escape' && studio.cancelLink()) { event.preventDefault(); return; }
   if (event.target.closest('textarea, input, select') || editor.editing) return;
   if ((event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())) {
     event.preventDefault(); action(event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo'); return;
@@ -247,6 +250,8 @@ $('app').addEventListener('keydown', (event) => {
   else if (event.key === 'Insert') { event.preventDefault(); if (action('addChild')?.ok) beginEdit(); }
   else if (event.key === 'Delete') { event.preventDefault(); deleteBranch(); }
 });
+studio = createStudio({ $, getEditor: () => editor, afterEdit: () => { markChanged(); update(); }, announce, showMap: () => { studio.setView('map'); update(true); reveal(); }, redraw: () => { resize(); invalidate(); } });
+studio.refresh();
 const pointers = new Map(); let gesture = null;
 function local(event) { return screenToViewport({ x: event.clientX, y: event.clientY }, canvas.getBoundingClientRect()); }
 function pair() { const points = Array.from(pointers.values()); return { center: { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }, distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) }; }

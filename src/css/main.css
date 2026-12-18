@@ -121,3 +121,30 @@ kbd { font: inherit; font-size: 12px; padding: 1px 5px; border: 1px solid var(--
 #outline button[data-branch][aria-selected=true] { border-inline-start-width: 5px; }
 .branch-no { font-weight: 700; }
 @media (max-width: 700px) { #welcome { align-items: flex-end; padding-bottom: 8px; } .welcome-card { margin-top: 0; } }
+
+/* Thinking studio (0.5.0): view tabs under the tool bar, topic details in the side panel, and the Claims, Sources and Open questions screens. */
+.view-tabs { display: flex; gap: 2px; padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.view-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; padding: 8px 12px; min-height: 40px; font-weight: 500; white-space: nowrap; }
+.view-tabs button[aria-pressed=true] { border-bottom-color: var(--accent); font-weight: 700; }
+.view-tabs button:hover:enabled { background: var(--root-surface); }
+.studio-view { padding: 16px 18px; background: var(--canvas); flex: 1; overflow: auto; max-height: calc(100dvh - 220px); }
+.studio-view h2 { margin: 0 0 10px; font-size: 18px; }
+.studio-view h3 { margin: 0 0 6px; font-size: 15px; }
+.studio-view .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.studio-view .side, .studio-view .source, .studio-view .open-list { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.studio-view ul { list-style: none; margin: 0; padding: 0; } .studio-view li { margin: 4px 0; }
+.studio-view ul.sub { margin: 2px 0 6px 18px; font-size: 13px; color: var(--muted); border-left: 1px solid var(--border); padding-left: 8px; }
+.studio-view .claim-title { font-weight: 650; font-size: 16px; margin: 4px 0 12px; }
+.studio-view blockquote { display: inline; margin: 0; font-style: italic; }
+.studio-view textarea { width: 100%; box-sizing: border-box; }
+.tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; color: var(--ink); background: var(--surface); }
+button.pick { text-align: left; border-color: transparent; background: transparent; padding: 4px 6px; border-radius: 6px; } button.pick:hover { background: var(--root-surface); }
+button.mini { padding: 2px 8px; min-height: 28px; font-size: 12px; margin-left: 6px; }
+.muted { color: var(--muted); } 
+.details-panel { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+.details-panel .field { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 6px 0; } .details-panel .field label { min-width: 52px; font-size: 13px; color: var(--muted); }
+.details-panel input[type=text], .details-panel textarea, .details-panel select { flex: 1 1 100px; min-width: 0; box-sizing: border-box; }
+.details-panel .link-list { list-style: none; padding: 0; margin: 4px 0; font-size: 13px; } .details-panel .link-list li { margin: 3px 0; }
+@media (max-width: 700px) { .studio-view .two { grid-template-columns: 1fr; } .studio-view { max-height: none; } .view-tabs { padding: 0 8px; } }
+.workspace[hidden], .studio-view[hidden] { display: none; }
+.studio-view .field { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 6px 0 10px; } .studio-view .field label { font-weight: 600; }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 (2026.12.18)
+- New: topics can be an Idea, Claim, Question or Source. The kind shows as a word on the map and in the outline.
+- New: typed links (supports, contradicts, causes, related) are drawn on the map as dashed labeled curves, with an arrow when they point one way. Maps from older versions that already had links now show them.
+- New: Topic details under the outline: kind, status, note, add or remove a link, and Quick add (type "+ text" for something that supports the selected topic, "- text" for an objection, "? text" for a question).
+- New: Claims view (pick a claim and see what supports it and what contradicts it, one level down), Sources view (quotes with where they came from) and Open questions view (claims with no support, questions with no answer).
+- Every change, including kinds, notes and quotes, undoes and redoes in one order. Maps with these features save as file version 2 and do not open in 0.3.0 or earlier.
+
 ## 0.4.0 (2026.12.17)
 - New file version: a map is now saved as items joined by typed links (file version 2; same format name). Old maps open and convert automatically, and the note under the map says so. Saving writes the new version, so a 0.4.0 file does not open in 0.3.0 or earlier.
 - The look and every action are unchanged. Kinds (claim, question, source), notes, statuses and the typed links supports, contradicts and causes are already kept in the file and survive editing; the screens that create them come in 0.5.0.

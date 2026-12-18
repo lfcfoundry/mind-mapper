@@ -1,0 +1,130 @@
+{
+ "format": "lfcfoundry.mindmap",
+ "schemaVersion": 2,
+ "document": {
+  "id": "studio",
+  "title": "Launch date",
+  "rootId": "r",
+  "items": [
+   {
+    "id": "r",
+    "kind": "claim",
+    "text": "Move the launch to May"
+   },
+   {
+    "id": "a",
+    "kind": "claim",
+    "text": "Hotels are cheaper in May"
+   },
+   {
+    "id": "b",
+    "kind": "claim",
+    "text": "The venue is booked until June"
+   },
+   {
+    "id": "c",
+    "kind": "question",
+    "text": "Who pays the change fee"
+   },
+   {
+    "id": "d",
+    "kind": "source",
+    "text": "Travel rate report"
+   },
+   {
+    "id": "e",
+    "kind": "claim",
+    "text": "Rates fell 20 percent last May"
+   },
+   {
+    "id": "f",
+    "kind": "idea",
+    "text": "Ask the venue about a partial date"
+   }
+  ],
+  "links": [
+   {
+    "id": "h-a",
+    "from": "r",
+    "to": "a",
+    "type": "contains",
+    "order": 0
+   },
+   {
+    "id": "h-b",
+    "from": "r",
+    "to": "b",
+    "type": "contains",
+    "order": 1
+   },
+   {
+    "id": "h-c",
+    "from": "r",
+    "to": "c",
+    "type": "contains",
+    "order": 2
+   },
+   {
+    "id": "h-d",
+    "from": "r",
+    "to": "d",
+    "type": "contains",
+    "order": 3
+   },
+   {
+    "id": "h-e",
+    "from": "a",
+    "to": "e",
+    "type": "contains",
+    "order": 0
+   },
+   {
+    "id": "h-f",
+    "from": "b",
+    "to": "f",
+    "type": "contains",
+    "order": 0
+   },
+   {
+    "id": "x1",
+    "from": "a",
+    "to": "r",
+    "type": "supports",
+    "label": "supports",
+    "direction": "directed"
+   },
+   {
+    "id": "x2",
+    "from": "b",
+    "to": "r",
+    "type": "contradicts",
+    "label": "contradicts",
+    "direction": "directed"
+   },
+   {
+    "id": "x3",
+    "from": "e",
+    "to": "a",
+    "type": "supports",
+    "label": "supports",
+    "direction": "directed"
+   },
+   {
+    "id": "x4",
+    "from": "d",
+    "to": "e",
+    "type": "related",
+    "label": "related",
+    "direction": "undirected"
+   }
+  ],
+  "quotes": [
+   {
+    "id": "q1",
+    "sourceId": "d",
+    "text": "Hotel rates fell 20 percent from April to May.",
+    "where": "p. 4"
+   }
+  ]
+ }
+}

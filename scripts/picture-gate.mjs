@@ -14,6 +14,7 @@ const nodes = [{ id: 'r', parentId: null, order: 0, label: 'Plan the trip' }];
 ['Compare prices', 'Book early'].forEach((l, i) => nodes.push({ id: 'b' + i, parentId: 'a0', order: i, label: l }));
 nodes.push({ id: 'c0', parentId: 'a3', order: 0, label: 'A longer label that has to wrap onto a second line' });
 const sample = JSON.stringify({ format: 'lfcfoundry.mindmap', schemaVersion: 1, document: { id: 'd', title: 'Trip', rootId: 'r', nodes, relationships: [] } });
+const studio = readFileSync(root + 'test/picture/studio-sample.json', 'utf8');
 const states = [
   ['desktop-map', 1280, 800, async () => {}],
   ['phone-map', 390, 800, async () => {}],
@@ -23,14 +24,20 @@ const states = [
   ['desktop-welcome', 1280, 800, async () => {}, true],
   ['phone-welcome', 390, 800, async () => {}, true],
   ['desktop-editing', 1280, 800, async (p) => { await p.keyboard.press('Enter'); }],
+  ['studio-map', 1280, 800, async (p) => { await p.evaluate(() => document.getElementById('fit').click()); }, false, true],
+  ['studio-map-dark', 1280, 800, async (p) => { await p.click('#theme'); await p.evaluate(() => document.getElementById('fit').click()); }, false, true],
+  ['studio-claims', 1280, 800, async (p) => { await p.click('[data-view=claims]'); }, false, true],
+  ['studio-sources', 1280, 800, async (p) => { await p.click('[data-view=sources]'); }, false, true],
+  ['studio-questions', 1280, 800, async (p) => { await p.click('[data-view=questions]'); }, false, true],
+  ['phone-studio-claims', 390, 800, async (p) => { await p.evaluate(() => document.querySelector('[data-view=claims]').click()); }, false, true],
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function shot(browser, name, width, height, act, empty = false) {
+async function shot(browser, name, width, height, act, empty = false, alt = false) {
   const page = await browser.newPage(); await page.setViewport({ width, height, deviceScaleFactor: 1 });
   await page.goto('file://' + root + 'dist/mind-mapper.html');
   await page.evaluate(() => { try { localStorage.clear(); } catch {} });
   await page.goto('file://' + root + 'dist/mind-mapper.html');
-  if (!empty) await page.evaluate((txt) => { const dt = new DataTransfer(); dt.items.add(new File([txt], 'trip.json')); const i = document.getElementById('file'); i.files = dt.files; i.dispatchEvent(new Event('change')); }, sample);
+  if (!empty) await page.evaluate((txt) => { const dt = new DataTransfer(); dt.items.add(new File([txt], 'trip.json')); const i = document.getElementById('file'); i.files = dt.files; i.dispatchEvent(new Event('change')); }, alt ? studio : sample);
   if (!empty) await page.waitForFunction(() => /Opened/.test(document.getElementById('app-status').textContent), { timeout: 10000 });
   await page.evaluate(() => { document.getElementById('app-status').textContent = 'Ready'; document.getElementById('save-note').textContent = ''; });
   await act(page); await sleep(300);
@@ -53,9 +60,9 @@ for (const name of browsers) {
     : { executablePath: process.env.CHROMIUM, headless: true, args: ['--no-sandbox'] };
   const browser = await puppeteer.launch(launch); console.log(name, await browser.version());
   const judge = await browser.newPage(); await judge.goto('about:blank');
-  for (const [state, w, h, act, empty] of states) {
+  for (const [state, w, h, act, empty, alt] of states) {
     const dir = `${root}test/picture/${name}`; const file = `${dir}/${state}.png`;
-    const png = await shot(browser, state, w, h, act, empty);
+    const png = await shot(browser, state, w, h, act, empty, alt);
     if (update || !existsSync(file)) { mkdirSync(dir, { recursive: true }); writeFileSync(file, png); console.log('  baseline written', state); continue; }
     const m = await match(judge, readFileSync(file), png);
     const ok = m >= THRESHOLD; if (!ok) failed = true;

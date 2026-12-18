@@ -14,6 +14,47 @@ function branchIndexes(edges) {
   for (const edge of edges) byNode.set(edge.childId, byNode.has(edge.parentId) ? byNode.get(edge.parentId) : next++);
   branchCache.set(edges, byNode); return byNode;
 }
+// Typed links (supports, contradicts, causes, related): dashed curves with the type word written next to the path, arrowed when directed.
+// The dash pattern differs per type, and the word is always drawn, so color is never the only cue.
+const DASH = { supports: [8, 4], contradicts: [2, 4], causes: [12, 4, 2, 4], related: [5, 5] };
+const WORD = { supports: 'supports', contradicts: 'contradicts', causes: 'causes', related: 'related' };
+function edgePoint(node, toward) {
+  const cx = node.x + node.width / 2, cy = node.y + node.height / 2, dx = toward.x - cx, dy = toward.y - cy;
+  if (dx === 0 && dy === 0) return { x: cx, y: cy };
+  const k = Math.min(dx === 0 ? Infinity : (node.width / 2) / Math.abs(dx), dy === 0 ? Infinity : (node.height / 2) / Math.abs(dy));
+  return { x: cx + dx * k, y: cy + dy * k };
+}
+function drawLinks(context, editor, view, tokens, top, bottom) {
+  const links = editor.crossLinks; if (!links.length) return;
+  const nodes = editor.layout.nodesById, k = 1 / view.scale, words = view.scale >= .35;
+  context.save(); context.lineWidth = 1.5 * k; context.strokeStyle = tokens.ink; context.fillStyle = tokens.ink;
+  context.font = `${11 * k}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle';
+  const groups = { supports: [], contradicts: [], causes: [], related: [] }, heads = [], plates = [];
+  for (const l of links) {
+    const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
+    if (Math.max(a.x + a.width, b.x + b.width) < top.x || Math.min(a.x, b.x) > bottom.x || Math.max(a.y + a.height, b.y + b.height) < top.y || Math.min(a.y, b.y) > bottom.y) continue;
+    const ca = { x: a.x + a.width / 2, y: a.y + a.height / 2 }, cb = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    const p0 = edgePoint(a, cb), p1 = edgePoint(b, ca), mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2, len = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
+    const qx = mx - (p1.y - p0.y) / len * Math.min(60, len * .25), qy = my + (p1.x - p0.x) / len * Math.min(60, len * .25);
+    groups[l.type].push(p0.x, p0.y, qx, qy, p1.x, p1.y);
+    if (l.directed && words) heads.push(p1.x, p1.y, Math.atan2(p1.y - qy, p1.x - qx));
+    if (words) plates.push(l, .25 * p0.x + .5 * qx + .25 * p1.x, .25 * p0.y + .5 * qy + .25 * p1.y);
+  }
+  for (const type of Object.keys(groups)) { // one stroke per type: thousands of links stay cheap
+    const g = groups[type]; if (!g.length) continue;
+    context.setLineDash(words ? DASH[type].map((d) => d * k) : []); context.beginPath(); // overview: plain thin curves; patterns, arrows and words return when you zoom in
+    for (let i = 0; i < g.length; i += 6) { context.moveTo(g[i], g[i + 1]); context.quadraticCurveTo(g[i + 2], g[i + 3], g[i + 4], g[i + 5]); }
+    context.stroke();
+  }
+  context.setLineDash([]);
+  if (heads.length) { const r = 9 * k; context.beginPath(); for (let i = 0; i < heads.length; i += 3) { const x = heads[i], y = heads[i + 1], ang = heads[i + 2]; context.moveTo(x, y); context.lineTo(x - r * Math.cos(ang - .4), y - r * Math.sin(ang - .4)); context.lineTo(x - r * Math.cos(ang + .4), y - r * Math.sin(ang + .4)); context.closePath(); } context.fill(); }
+  for (let i = 0; i < plates.length; i += 3) {
+    const l = plates[i], lx = plates[i + 1], ly = plates[i + 2], word = l.label && l.label !== l.type ? `${WORD[l.type]}: ${l.label}` : WORD[l.type], w = context.measureText(word).width + 8 * k;
+    context.fillStyle = tokens.canvas; context.fillRect(lx - w / 2, ly - 8 * k, w, 16 * k); context.fillStyle = tokens.ink; context.fillText(word, lx, ly);
+  }
+  context.restore();
+}
+const TAG = { claim: 'CLAIM', question: 'QUESTION', source: 'SOURCE' };
 export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, options = {}) {
   const tokens = palette, colors = options.branchColors, branchOf = colors ? branchIndexes(editor.layout.structuralEdges) : null;
   const colorFor = (id) => (branchOf && branchOf.has(id) ? colors[branchOf.get(id) % colors.length] : null);
@@ -37,6 +78,7 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
   }
   if (!colors) context.stroke();
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
+  drawLinks(context, editor, view, tokens, top, bottom);
   context.font = FONT; context.textBaseline = 'top';
   for (const node of Object.values(editor.layout.nodesById)) {
     if (node.x + node.width < top.x || node.y + node.height < top.y || node.x > bottom.x || node.y > bottom.y) continue;
@@ -63,6 +105,13 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
       const r = 11 / view.scale; context.fillStyle = tint; context.beginPath(); context.arc(node.x, node.y, r, 0, Math.PI * 2); context.fill();
       context.fillStyle = tokens.onAccent; context.font = `700 ${12 / view.scale}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillText(String(branchOf.get(node.id) + 1), node.x, node.y + .5 / view.scale);
       context.textAlign = 'start'; context.textBaseline = 'top'; context.font = FONT;
+    }
+    const kind = editor.itemInfo(node.id).kind;
+    if (kind !== 'idea') { // kind word in a small chip on the top edge, so the kind is text, not color
+      const fs = 10 / view.scale; context.font = `700 ${fs}px system-ui, sans-serif`; context.textBaseline = 'middle';
+      const w = context.measureText(TAG[kind]).width + 10 / view.scale, x0 = node.x + node.width - w - 8 / view.scale, y0 = node.y - 7 / view.scale;
+      context.fillStyle = tokens.surface; context.fillRect(x0, y0, w, 14 / view.scale); context.strokeStyle = tokens.border; context.lineWidth = 1 / view.scale; context.strokeRect(x0, y0, w, 14 / view.scale);
+      context.fillStyle = tokens.ink; context.textAlign = 'center'; context.fillText(TAG[kind], x0 + w / 2, y0 + 7 / view.scale); context.textAlign = 'start'; context.textBaseline = 'top'; context.font = FONT;
     }
     context.fillStyle = tokens.ink;
     editor.measurement(node.id).lines.forEach((line, index) => context.fillText(line, node.x + 16, node.y + 14 + index * LINE_HEIGHT));
