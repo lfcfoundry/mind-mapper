@@ -70,14 +70,22 @@ function markChanged() {
   $('save-note').textContent = storage ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
   clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 400);
 }
-function replaceMap(loaded, message) {
+const nextTask = () => new Promise((r) => setTimeout(r));
+function replaceMap(loaded, message, built) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
-  editor = makeEditor(loaded); page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
-  const saved = writeAutosave(storage, loaded.model);
-  $('save-note').textContent = saved ? 'Autosaved in this browser' : storage ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
-  if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
+  editor = built || makeEditor(loaded); page = 0; dirty = false; documentRevision += 1; clearTimeout(saveTimer); saveTimer = null;
+  const revisionNow = documentRevision;
+  const saveNow = () => {
+    if (documentRevision !== revisionNow) return; // an edit or a newer map came first; its own autosave covers it
+    const saved = writeAutosave(storage, loaded.model);
+    $('save-note').textContent = saved ? 'Autosaved in this browser' : storage ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
+    if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
+  };
+  const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
+  if (big) $('save-note').textContent = 'Autosave pending'; else saveNow();
   view = fitView(editor.layout.bounds, size.width, size.height);
   update(); announce(message);
+  if (big) setTimeout(saveNow);
 }
 window.addEventListener('pagehide', flushAutosave);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAutosave(); });
@@ -99,7 +107,9 @@ $('file').onchange = async () => {
     announce('Opening...'); await premeasure(loaded.document);
     if (token !== openToken) return;
     if (documentRevision !== revision && !unsavedOk()) { announce('Open cancelled. Your current map is unchanged.'); return; }
-    replaceMap(loaded, loaded.converted ? `Opened ${file.name}. Converted from the older file version; saving writes the new version.` : `Opened ${file.name}.`);
+    // Big maps: build the editor (layout) in its own task, then save and draw in the next, so no one block holds the page for the whole open.
+    let built = null; if (loaded.document.document.nodes.length >= 2000) { await nextTask(); if (token !== openToken) return; built = makeEditor(loaded); await nextTask(); if (token !== openToken) return; }
+    replaceMap(loaded, loaded.converted ? `Opened ${file.name}. Converted from the older file version; saving writes the new version.` : `Opened ${file.name}.`, built);
   } catch (error) {
     if (token !== openToken) return;
     diag.logError('file read', error?.message ?? error, error?.stack ?? '');

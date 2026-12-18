@@ -84,7 +84,7 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
   const focus = options.focus || null; // Set of topic ids kept readable; every other topic shrinks to bars
   drawLinks(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null);
-  let bars = null;
+  let bars = null, batch = null; // far-out boxes: one fill per surface color and one stroke per outline color, instead of two calls per topic
   context.font = FONT; context.textBaseline = 'top';
   for (const node of Object.values(editor.layout.nodesById)) {
     if (node.x + node.width < top.x || node.y + node.height < top.y || node.x > bottom.x || node.y > bottom.y) continue;
@@ -92,14 +92,21 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
     if (greek && !bars) bars = new Path2D();
     const progress = options.enter && options.enter.get(node.id);
     if (progress !== undefined) { context.save(); const cx = node.x + node.width / 2, cy = node.y + node.height / 2, k = .9 + .1 * progress; context.globalAlpha = progress; context.translate(cx, cy); context.scale(k, k); context.translate(-cx, -cy); }
+    const radius = Math.min(8, node.height / 2), tint = colorFor(node.id);
+    if (greek && progress === undefined && !selected && !editing && !(tint && node.depth === 1) && typeof Path2D.prototype.roundRect === 'function') {
+      if (!batch) batch = { fills: new Map(), strokes: new Map() };
+      const fillColor = node.depth === 0 ? tokens.rootSurface : tokens.surface, strokeColor = tint || tokens.border, lw = (node.depth === 0 ? 2 : tint ? 2 : 1) / view.scale;
+      let f = batch.fills.get(fillColor); if (!f) batch.fills.set(fillColor, f = new Path2D());
+      const key = strokeColor + '|' + lw; let st = batch.strokes.get(key); if (!st) batch.strokes.set(key, st = { color: strokeColor, width: lw, path: new Path2D() });
+      f.roundRect(node.x, node.y, node.width, node.height, radius); st.path.roundRect(node.x, node.y, node.width, node.height, radius);
+    } else {
     context.fillStyle = node.depth === 0 ? tokens.rootSurface : tokens.surface;
-    const radius = Math.min(8, node.height / 2);
     box(context, 'fill', node.x, node.y, node.width, node.height, radius);
     context.setLineDash([]);
-    const tint = colorFor(node.id);
     context.strokeStyle = tint || tokens.border;
     context.lineWidth = (node.depth === 0 ? 2 : tint ? 2 : 1) / view.scale;
     box(context, 'stroke', node.x, node.y, node.width, node.height, radius);
+    }
     if (selected || editing) {
       const inset = Math.min(4 / view.scale, node.width / 4, node.height / 4);
       context.strokeStyle = tokens.accent;
@@ -127,5 +134,6 @@ export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, 
     } else editor.measurement(node.id).lines.forEach((line, index) => context.fillText(line, node.x + 16, node.y + 14 + index * LINE_HEIGHT));
     if (progress !== undefined) context.restore();
   }
+  if (batch) { context.setLineDash([]); for (const [color, path] of batch.fills) { context.fillStyle = color; context.fill(path); } for (const st of batch.strokes.values()) { context.strokeStyle = st.color; context.lineWidth = st.width; context.stroke(st.path); } }
   if (bars) { context.fillStyle = tokens.border; context.fill(bars); }
 }
