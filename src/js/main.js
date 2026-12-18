@@ -10,6 +10,7 @@ import { renderMap, renderMapSteps, branchIndexes, branchIndexesStepper } from '
 import { workerDrawSupported, startWorkerDraw } from './browser/worker-draw.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
 import { glideLayout, layoutMoved, GLIDE_MS, GLIDE_MAX_TOPICS } from './browser/glide.js';
+import { parseOutline } from './browser/paste-list.js';
 import { dropTarget, keyboardMove } from './browser/drag.js';
 import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
@@ -425,6 +426,16 @@ $('app').addEventListener('keydown', (event) => {
 });
 studio = createStudio({ $, getEditor: () => editor, afterEdit: () => { markChanged(); update(); }, announce, showMap: () => { studio.setView('map'); update(true); reveal(); }, redraw: () => { resize(); invalidate(); } });
 studio.refresh();
+// Paste a list on the map: each line becomes a topic under the selected one; indentation makes sub-topics; one Undo takes it all back.
+document.addEventListener('paste', (event) => {
+  const where = document.activeElement ?? event.target; // Firefox reports the page body as the target, so use the focused element
+  if (editor.editing || where.closest('textarea, input, select') || event.target.closest('textarea, input, select') || !(where === canvas || where.closest('#outline')) || !editor.selectedId) return;
+  const text = event.clipboardData?.getData('text/plain') ?? ''; if (!text.trim()) return;
+  event.preventDefault(); const { items, cut } = parseOutline(text), id = editor.selectedId, name = editor.measurement(id)?.label ?? 'the topic';
+  const result = editor.pasteList(id, items);
+  if (!result.ok) { flash(result.error.message); return; }
+  markChanged(); if (editor.document.document.nodes.length <= 60) view = fitView(editor.layout.bounds, size.width, size.height); update(); reveal(); announce(`Pasted ${result.added} ${result.added === 1 ? 'topic' : 'topics'} under “${name}”${cut ? ` (the first ${items.length} lines; the rest were left out)` : ''}. Ctrl+Z undoes it.`);
+});
 const pointers = new Map(); let gesture = null;
 function local(event) { return screenToViewport({ x: event.clientX, y: event.clientY }, canvas.getBoundingClientRect()); }
 function pair() { const points = Array.from(pointers.values()); return { center: { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }, distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) }; }
