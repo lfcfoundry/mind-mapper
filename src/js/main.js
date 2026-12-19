@@ -2,7 +2,8 @@ import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
 import { FONT, measureLabel } from './browser/measurement.js';
 import { jsonCanvasSteps, viewFromEditor, canvasFileNameFor } from './export/json-canvas.js';
-import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, writeAutosave, writeAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
+import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, readAutosaveAny, persistAutosave, persistAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
+import { openBigStore } from './browser/big-store.js';
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
 import { layoutTreeAsync } from './layout/layout.js';
@@ -46,9 +47,11 @@ function makeEditor(loaded) {
 }
 let storage = null;
 try { storage = window.localStorage; } catch { /* restricted browser context; file save remains available */ }
+let bigStore = null;
+try { bigStore = openBigStore(window.indexedDB); } catch { /* no large database: the small box and Save file remain */ }
 const restored = readAutosave(storage);
 editor = makeEditor(restored?.ok ? restored : blank());
-if (!storage) $('save-note').textContent = 'Browser autosave unavailable · use Save file';
+if (!storage && !bigStore) $('save-note').textContent = 'Browser autosave unavailable · use Save file';
 else if (restored && !restored.ok) $('save-note').textContent = 'Browser autosave could not be read · open a saved file';
 let view = resetView(1, 1), size, frame = null, page = 0;
 const pageSize = 80;
@@ -68,16 +71,21 @@ $('error-log').onclick = () => { download(`mind-mapper-errors-${stamp()}.txt`, d
 function flushAutosave() {
   if (saveTimer === null) return;
   clearTimeout(saveTimer); saveTimer = null;
-  const saved = diag.time('autosave', () => writeAutosave(storage, editor.model));
-  if (saved) $('save-note').textContent = dirty ? 'Unsaved file changes · autosaved in this browser' : 'Autosaved in this browser';
-  else {
-    $('save-note').textContent = storage ? 'Unsaved file changes · autosave failed; save a file' : 'Unsaved file changes · autosave unavailable; save a file';
-    diag.logError('autosave', 'Browser autosave failed.', '');
-  }
+  const revisionNow = documentRevision;
+  const result = diag.time('autosave', () => persistAutosave(storage, bigStore, editor.model));
+  const settle = (saved) => {
+    if (documentRevision !== revisionNow) return; // a newer edit has its own autosave
+    if (saved) $('save-note').textContent = dirty ? 'Unsaved file changes · autosaved in this browser' : 'Autosaved in this browser';
+    else {
+      $('save-note').textContent = storage || bigStore ? 'Unsaved file changes · autosave failed; save a file' : 'Unsaved file changes · autosave unavailable; save a file';
+      diag.logError('autosave', 'Browser autosave failed.', '');
+    }
+  };
+  if (result.local) settle(true); else { $('save-note').textContent = 'Unsaved file changes · autosave pending'; result.done.then(settle); }
 }
 function markChanged() {
   documentRevision += 1; dirty = true;
-  $('save-note').textContent = storage ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
+  $('save-note').textContent = storage || bigStore ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
   clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 400);
 }
 // A message task: no 4 ms timer delay between slices, and input events still get their turn between them.
@@ -91,9 +99,14 @@ function replaceMap(loaded, message, built) {
   const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
   const saveNow = async () => {
     if (documentRevision !== revisionNow) return; // an edit or a newer map came first; its own autosave covers it
-    const saved = big ? await writeAutosaveAsync(storage, loaded.model, () => { if (documentRevision !== revisionNow) throw new Error('stale'); return nextTask(); }) : writeAutosave(storage, loaded.model);
-    if (big && documentRevision !== revisionNow) return;
-    $('save-note').textContent = saved ? 'Autosaved in this browser' : storage ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
+    let saved = false;
+    try {
+      const result = big ? await persistAutosaveAsync(storage, bigStore, loaded.model, () => { if (documentRevision !== revisionNow) throw new Error('stale'); return nextTask(); }) : persistAutosave(storage, bigStore, loaded.model);
+      if (!result.local && documentRevision === revisionNow) $('save-note').textContent = 'Autosave pending';
+      saved = await result.done;
+    } catch { return; } // stale: a newer edit or map has its own autosave
+    if (documentRevision !== revisionNow) return;
+    $('save-note').textContent = saved ? 'Autosaved in this browser' : storage || bigStore ? 'Browser autosave failed · use Save file' : 'Browser autosave unavailable · use Save file';
     if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
   };
   if (big) $('save-note').textContent = 'Autosave pending'; else saveNow();
@@ -104,6 +117,7 @@ function replaceMap(loaded, message, built) {
   if (big) setTimeout(saveNow);
 }
 window.addEventListener('pagehide', flushAutosave);
+window.addEventListener('beforeunload', (event) => { if (dirty && /fail|unavailable/.test($('save-note').textContent)) { event.preventDefault(); event.returnValue = ''; } }); // last safety net: closing the tab with changes that nothing has stored asks first
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAutosave(); });
 const unsavedOk = () => !dirty || window.confirm('Your latest changes are not saved to a file. Continue and replace them?');
 const fileMenu = $('file-menu');
@@ -639,3 +653,5 @@ function refreshExtras() {
 }
 ready = true; placeMoreMenu(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();
 if (location.hash === '#test-hooks') window.__mm = { get editor() { return editor; }, get view() { return view; }, get glide() { return glide; }, get calm() { return calm; } }; // lets the browser checks find topics on the canvas; does nothing otherwise
+// A map too big for the small box is restored from the large database once the page is ready (only if nothing has been changed meanwhile).
+if (!restored && bigStore) { const revisionAtStart = documentRevision; readAutosaveAny(storage, bigStore, nextTask).then((found) => { if (found?.ok && documentRevision === revisionAtStart && !dirty && !editor.editing) replaceMap(found, 'Restored your last map from this browser.'); }, () => {}); }

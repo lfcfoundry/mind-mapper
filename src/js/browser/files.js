@@ -1,3 +1,4 @@
+import { saveText } from './big-store.js';
 import { parseAnyMap, parseAnyMapAsync, serializeAutosaveAsync, serializeV2 } from '../model/index.js';
 
 export const AUTOSAVE_KEY = 'mind-mapper:autosave:v2';
@@ -47,4 +48,21 @@ export function readAutosave(storage) {
 export function writeAutosave(storage, model) {
   const out = toFileText(model, true); if (!out.ok) return false;
   try { storage.setItem(AUTOSAVE_KEY, out.text); return true; } catch { return false; }
+}
+
+// Writes the automatic copy to the small box and the large database. See big-store.js.
+export function persistAutosave(storage, idb, model) {
+  const out = toFileText(model, true); if (!out.ok) return { local: false, done: Promise.resolve(false) };
+  return saveText(storage, idb, AUTOSAVE_KEY, out.text);
+}
+export function persistAutosaveAsync(storage, idb, model, yieldTask) {
+  return (async () => {
+    let text; try { text = await serializeAutosaveAsync(model, yieldTask); } catch (error) { if (error?.message === 'stale') throw error; return { local: false, done: Promise.resolve(false) }; }
+    return saveText(storage, idb, AUTOSAVE_KEY, text);
+  })();
+}
+// Reads the automatic copy: the small box first, then the large database.
+export function readAutosaveAny(storage, idb, yieldTask) {
+  const first = readAutosave(storage); if (first || !idb) return Promise.resolve(first);
+  return idb.get().then((text) => (text ? loadFromTextAsync(text, yieldTask) : null), () => null);
 }
