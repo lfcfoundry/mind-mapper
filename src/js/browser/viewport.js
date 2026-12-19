@@ -3,6 +3,11 @@ export const MAX_ZOOM = 4;
 export function worldToViewport(point, view) {
   return { x: point.x * view.scale + view.x, y: point.y * view.scale + view.y };
 }
+// Canvas transform that reuses a settled frame while the view moves.
+export function viewTransform(from, to) {
+  const scale = to.scale / from.scale;
+  return { scale, x: to.x - from.x * scale, y: to.y - from.y * scale };
+}
 export function viewportToWorld(point, view) {
   return { x: (point.x - view.x) / view.scale, y: (point.y - view.y) / view.scale };
 }

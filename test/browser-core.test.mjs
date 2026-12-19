@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createDocument } from '../src/js/model/create.js';
 import { createEditor } from '../src/js/browser/controller.js';
 import { measureLabel } from '../src/js/browser/measurement.js';
-import { worldToViewport, viewportToWorld, screenToViewport, pan, zoomAt, fitView, minimumZoom, readView, resetView, canvasSize, hitTest, MIN_ZOOM, MAX_ZOOM } from '../src/js/browser/viewport.js';
+import { worldToViewport, viewportToWorld, screenToViewport, pan, zoomAt, fitView, minimumZoom, readView, resetView, canvasSize, hitTest, viewTransform, MIN_ZOOM, MAX_ZOOM } from '../src/js/browser/viewport.js';
 const initial = () => createDocument({ id: 'doc', rootId: 'root', rootLabel: 'Root' });
 function editor() { let id = 0; return createEditor(initial(), (s) => Array.from(s).length * 8, () => `child-${++id}`); }
 function close(a, b) { assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`); }
@@ -13,6 +13,14 @@ test('world, viewport and screen coordinates convert independently of DPR', () =
   const screen = worldToViewport(point, view), world = viewportToWorld(screen, view);
   close(world.x, point.x); close(world.y, point.y);
   assert.deepEqual(screenToViewport({ x: 150, y: 210 }, { left: 30, top: 80 }), { x: 120, y: 130 });
+});
+test('settled-frame preview transform matches the new viewport for any world point', () => {
+  const from = { x: 180, y: -45, scale: .04 }, to = { x: -90, y: 130, scale: .12 }, t = viewTransform(from, to);
+  for (const world of [{ x: 0, y: 0 }, { x: 1400, y: -720 }, { x: -900, y: 3000 }]) {
+    const old = worldToViewport(world, from);
+    close(old.x * t.scale + t.x, worldToViewport(world, to).x);
+    close(old.y * t.scale + t.y, worldToViewport(world, to).y);
+  }
 });
 test('pan is immutable and pointer zoom preserves its world anchor with limits', () => {
   const view = { x: 10, y: 20, scale: 1 }, anchor = { x: 75, y: 66 };

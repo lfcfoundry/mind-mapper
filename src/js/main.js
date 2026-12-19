@@ -13,7 +13,7 @@ import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-toke
 import { glideLayout, layoutMoved, GLIDE_MS, GLIDE_MAX_TOPICS } from './browser/glide.js';
 import { parseOutline } from './browser/paste-list.js';
 import { dropTarget, keyboardMove } from './browser/drag.js';
-import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
+import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest, viewTransform } from './browser/viewport.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('map'), stage = $('stage'), context = canvas.getContext('2d');
@@ -53,7 +53,7 @@ const restored = readAutosave(storage);
 editor = makeEditor(restored?.ok ? restored : blank());
 if (!storage && !bigStore) $('save-note').textContent = 'Browser autosave unavailable · use Save file';
 else if (restored && !restored.ok) $('save-note').textContent = 'Browser autosave could not be read · open a saved file';
-let view = resetView(1, 1), size, frame = null, page = 0;
+let view = resetView(1, 1), size, frame = null, frameKind = null, page = 0;
 const pageSize = 80;
 let noteTimer = null;
 function announce(message) { $('app-status').textContent = message; }
@@ -129,7 +129,7 @@ $('open').onclick = () => { if (!editor.editing && unsavedOk()) $('file').click(
 $('file').onchange = async () => {
   const file = $('file').files[0]; $('file').value = ''; if (!file) return;
   const token = ++openToken, revision = documentRevision;
-  if (file.size > MAX_FILE_BYTES) { announce('That file is too large (5 MB limit).'); return; }
+  if (file.size > MAX_FILE_BYTES) { announce('That file is too large (12 MB limit).'); return; }
   try {
     const loaded = await loadFromTextAsync(await file.text(), nextTask);
     if (token !== openToken) return;
@@ -226,9 +226,34 @@ function afterDraw() {
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
   $('view-hint').hidden = view.scale >= 1 || (studio && studio.view !== 'map');
 }
-// The first picture of a big map is drawn in short slices on a hidden canvas and copied over when finished, so the page is never held for the whole drawing.
-// Any new request (zoom, edit, resize) drops it and draws the usual way at once.
-let progressive = null, openedBig = false;
+// Large maps keep the last complete picture visible while a new one is drawn in slices.
+// During pan/zoom, that picture is transformed cheaply; no graph walk runs per pointer frame.
+let progressive = null, openedBig = false, settledImage = null, settledView = null, previewActive = false;
+const largeMap = () => editor.document.document.nodes.length >= 5000;
+function rememberSettled(image = canvas) {
+  if (!largeMap()) return;
+  if (image === canvas) { const copy = document.createElement('canvas'); copy.width = canvas.width; copy.height = canvas.height; copy.getContext('2d').drawImage(canvas, 0, 0); image = copy; }
+  settledImage?.close?.(); settledImage = image; settledView = { ...view };
+}
+function drawPreview() {
+  frame = null; frameKind = null;
+  if (!previewActive || !settledImage || !settledView) return;
+  const t = viewTransform(settledView, view), tokens = theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS;
+  context.setTransform(1, 0, 0, 1, 0, 0); context.fillStyle = tokens.canvas; context.fillRect(0, 0, canvas.width, canvas.height);
+  context.setTransform(t.scale, 0, 0, t.scale, size.dpr * t.x, size.dpr * t.y); context.drawImage(settledImage, 0, 0);
+  afterDraw();
+}
+function previewView() {
+  if (!largeMap() || !settledImage || !settledView) { invalidate(); return; }
+  cancelProgressive(); previewActive = true;
+  if (frame !== null && frameKind !== 'preview') { cancelAnimationFrame(frame); frame = null; frameKind = null; }
+  if (frame === null) { frame = requestAnimationFrame(drawPreview); frameKind = 'preview'; }
+}
+function settleView() {
+  if (!previewActive) return;
+  if (frame !== null && frameKind === 'preview') { cancelAnimationFrame(frame); frame = null; frameKind = null; drawPreview(); }
+  previewActive = false; invalidate(true);
+}
 const sliceChannel = new MessageChannel();
 sliceChannel.port1.onmessage = () => { if (progressive) runSlice(progressive); };
 function runSlice(job) {
@@ -237,13 +262,14 @@ function runSlice(job) {
   job.spent += performance.now() - t0;
   if (!done) { job.nextDue = performance.now() + 6; sliceChannel.port2.postMessage(0); return; }
   progressive = null; diag.record?.('draw', job.spent);
-  context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(job.canvas, 0, 0); afterDraw();
+  context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(job.canvas, 0, 0); afterDraw(); rememberSettled(job.canvas);
 }
 // The numbers in the round branch badges, written the same way the usual drawing writes them.
 function writeBadgeNumbers(badges, tokens) {
   if (!badges.length) return;
   context.save(); context.setTransform(size.dpr, 0, 0, size.dpr, 0, 0); context.translate(view.x, view.y); context.scale(view.scale, view.scale);
-  context.fillStyle = tokens.onAccent; context.font = `700 ${12 / view.scale}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle';
+  const badgeScale = Math.min(1, Math.max(.62, view.scale * 1.3));
+  context.fillStyle = tokens.onAccent; context.font = `700 ${12 * badgeScale / view.scale}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle';
   for (let i = 0; i < badges.length; i += 3) context.fillText(String(badges[i + 2]), badges[i], badges[i + 1] + .5 / view.scale);
   context.restore();
 }
@@ -263,18 +289,18 @@ function glideStep() {
   const shownLayout = glideLayout(glide.from, glide.to, p); return Object.create(editor, { layout: { get: () => shownLayout } });
 }
 function draw() {
-  frame = null;
+  frame = null; frameKind = null;
   if (lastEditor !== editor) { lastEditor = editor; lastLayout = editor.layout; glide = null; } // a new map starts with no glide
-  if (openedBig) {
+  if (openedBig || largeMap()) {
     lastLayout = editor.layout; lastEditor = editor; glide = null;
     openedBig = false;
     const options = drawOptions();
-    if (view.scale < .2 && !options.focus && !options.enter && !editor.editing && workerDrawSupported()) { // zoomed out on a big map: draw the picture in a background worker
+    if (view.scale < .2 && !options.focus && !options.enter && !editor.editing && workerDrawSupported()) { // use the worker for zoomed-out pictures without changing the map model
       const startedAt = performance.now(), tokens = theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS;
       const job = startWorkerDraw({
         editor, view, size, tokens, colors: options.branchColors, pixelWidth: canvas.width, pixelHeight: canvas.height,
         top: viewportToWorld({ x: 0, y: 0 }, view), bottom: viewportToWorld({ x: size.width, y: size.height }, view), nextTask,
-        onDone: (bitmap, badges) => { if (progressive !== job) { bitmap.close?.(); return; } progressive = null; context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(bitmap, 0, 0); bitmap.close?.(); writeBadgeNumbers(badges, tokens); diag.record?.('draw', performance.now() - startedAt); afterDraw(); },
+        onDone: (bitmap, badges) => { if (progressive !== job) { bitmap.close?.(); return; } progressive = null; context.setTransform(1, 0, 0, 1, 0, 0); context.drawImage(bitmap, 0, 0); writeBadgeNumbers(badges, tokens); bitmap.close?.(); diag.record?.('draw', performance.now() - startedAt); afterDraw(); rememberSettled(); },
         onFail: () => { if (progressive === job) { progressive = null; invalidate(); } },
       });
       progressive = job; return;
@@ -286,10 +312,15 @@ function draw() {
     runSlice(job); return;
   }
   const shown = glideStep(); // small maps glide to a new arrangement instead of jumping (not when reduced motion is asked for)
-  diag.time('draw', () => renderMap(context, shown, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); afterDraw();
+  diag.time('draw', () => renderMap(context, shown, view, size, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions())); afterDraw(); rememberSettled();
   if (glide) invalidate();
 }
-function invalidate() { cancelProgressive(); if (frame === null) frame = requestAnimationFrame(draw); }
+function invalidate(preserveSettled = false) {
+  previewActive = false; cancelProgressive();
+  if (!preserveSettled) { settledImage?.close?.(); settledImage = null; settledView = null; }
+  if (frame !== null && frameKind === 'preview') { cancelAnimationFrame(frame); frame = null; frameKind = null; }
+  if (frame === null) { frame = requestAnimationFrame(draw); frameKind = 'draw'; }
+}
 let ordered_cache = null, orderedGeneration = -1, orderedEditor = null; // outline order only changes when the map does
 function zoomView(base, point, factor) {
   // Keep an already smaller view after resize/document edits from jumping inward.
@@ -299,14 +330,14 @@ function zoomView(base, point, factor) {
 let zoomGoal = null;
 const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function zoomSmooth(point, factor) {
-  if (calmMotion.matches) { view = zoomView(view, point, factor); invalidate(); return; }
-  if (zoomGoal) { zoomGoal.point = point; zoomGoal.left *= factor; } else { zoomGoal = { point, left: factor, last: performance.now() }; requestAnimationFrame(zoomStep); }
+  if (calmMotion.matches) { view = zoomView(view, point, factor); previewView(); settleView(); return; }
+  if (zoomGoal) { zoomGoal.point = point; zoomGoal.left *= factor; } else { zoomGoal = { point, left: factor, last: performance.now() }; previewView(); requestAnimationFrame(zoomStep); }
 }
 function zoomStep(now) {
   const g = zoomGoal; if (!g) return; const dt = Math.min(50, now - g.last); g.last = now;
   const share = 1 - Math.exp(-dt / 55), step = Math.exp(Math.log(g.left) * share), before = view.scale;
-  view = zoomView(view, g.point, step); g.left /= step; invalidate();
-  if (Math.abs(Math.log(g.left)) < 0.002 || Math.abs(view.scale - before) < before * 1e-6) { zoomGoal = null; return; }
+  view = zoomView(view, g.point, step); g.left /= step; previewView();
+  if (Math.abs(Math.log(g.left)) < 0.002 || Math.abs(view.scale - before) < before * 1e-6) { zoomGoal = null; settleView(); return; }
   requestAnimationFrame(zoomStep);
 }
 let studio;
@@ -407,14 +438,14 @@ $('undo-note-button').onclick = () => { $('undo-note').hidden = true; clearTimeo
 $('delete').onclick = deleteBranch;
 $('undo').onclick = () => action('undo'); $('redo').onclick = () => action('redo');
 $('layout').onchange = () => { diag.time('layout switch', () => editor.setLayout($('layout').value)); view = fitView(editor.layout.bounds, size.width, size.height); update(); announce('Layout changed.'); };
-$('fit').onclick = () => { view = fitView(editor.layout.bounds, size.width, size.height); invalidate(); };
+$('fit').onclick = () => { view = fitView(editor.layout.bounds, size.width, size.height); previewView(); settleView(); };
 $('read-selected').onclick = () => {
   const node = editor.layout.nodesById[editor.selectedId]; if (!node) return;
-  view = readView(node, size.width, size.height); invalidate();
+  view = readView(node, size.width, size.height); previewView(); settleView();
   announce('Selected topic at 100%. Pan or select another topic in the outline to keep reading.');
 };
 $('focus').onclick = () => { focusOn = !focusOn; $('focus').setAttribute('aria-pressed', String(focusOn)); announce(focusOn ? 'Focus on: the selected topic and its neighbors stay readable; other topics show as bars.' : 'Focus off.'); invalidate(); };
-$('reset').onclick = () => { view = resetView(size.width, size.height); invalidate(); };
+$('reset').onclick = () => { view = resetView(size.width, size.height); previewView(); settleView(); };
 for (const [id, factor] of [['zoom-in', 1.25], ['zoom-out', .8]]) $(id).onclick = () => { zoomSmooth({ x: size.width / 2, y: size.height / 2 }, factor); };
 $('previous').onclick = () => { page -= 1; refreshOutline(); };
 $('next').onclick = () => { page += 1; refreshOutline(); };
@@ -493,13 +524,13 @@ canvas.onpointermove = (event) => {
   if (!pointers.has(event.pointerId) || !gesture) return;
   const point = local(event); pointers.set(event.pointerId, point);
   if (pointers.size === 2) {
-    const info = pair(); view = pan(zoomView(gesture.base, gesture.center, info.distance / Math.max(1, gesture.distance)), info.center.x - gesture.center.x, info.center.y - gesture.center.y); invalidate();
+    const info = pair(); view = pan(zoomView(gesture.base, gesture.center, info.distance / Math.max(1, gesture.distance)), info.center.x - gesture.center.x, info.center.y - gesture.center.y); previewView();
   } else if (!gesture.pinch) {
     const dx = point.x - gesture.start.x, dy = point.y - gesture.start.y;
     if (gesture.drag) { moveDrag(point); return; }
     if (Math.hypot(dx, dy) > 8) { gesture.moved = true; if (gesture.timer) { clearTimeout(gesture.timer); gesture.timer = 0; } }
     if (gesture.moved && gesture.cand && !gesture.touch) { startDrag(gesture, point); return; } // mouse: dragging a topic moves it; dragging empty space still pans
-    if (gesture.moved) { view = pan(gesture.base, dx, dy); invalidate(); }
+    if (gesture.moved) { view = pan(gesture.base, dx, dy); previewView(); }
   }
 };
 // ---- Drag to move: a ghost follows the pointer, the landing spot is shown before you let go, and the drop is one Undo step.
@@ -520,7 +551,7 @@ function edgeScroll() {
   const dx = p.x < EDGE ? EDGE_SPEED * (1 - p.x / EDGE) : p.x > size.width - EDGE ? -EDGE_SPEED * (1 - (size.width - p.x) / EDGE) : 0;
   const dy = p.y < EDGE ? EDGE_SPEED * (1 - p.y / EDGE) : p.y > size.height - EDGE ? -EDGE_SPEED * (1 - (size.height - p.y) / EDGE) : 0;
   if (!dx && !dy) return;
-  view = pan(view, dx, dy); invalidate(); moveDrag(p, true); d.raf = requestAnimationFrame(edgeScroll);
+  view = pan(view, dx, dy); previewView(); moveDrag(p, true); d.raf = requestAnimationFrame(edgeScroll);
 }
 function moveDrag(point, fromScroll) {
   const { ghost, mark } = dragParts(), d = gesture.drag, vertical = /top|bottom/.test(editor.layoutMode);
@@ -565,7 +596,7 @@ function release(event, cancel = false) {
     const selected = editor.document.document.nodes.find((n) => n.id === editor.selectedId);
     announce(selected ? `Selected ${selected.label}` : 'Selection cleared.');
   }
-  pointers.delete(event.pointerId); if (!pointers.size) gesture = null;
+  pointers.delete(event.pointerId); if (!pointers.size) { gesture = null; settleView(); }
 }
 canvas.onpointerup = (event) => release(event);
 canvas.onpointercancel = (event) => release(event, true);
