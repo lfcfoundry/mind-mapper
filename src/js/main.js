@@ -646,6 +646,8 @@ function refreshExtras() {
 }
 {
   $('welcome-add').onclick = () => { editor.select(editor.rootId); update(); if (action('addChild')?.ok) { beginEdit(); fresh = true; } };
+  $('welcome-paste').onclick = () => { editor.select(editor.rootId); update(); $('paste-list').click(); };
+  $('welcome-open').onclick = () => $('open').click();
   $('welcome-rename').onclick = () => { editor.select(editor.rootId); update(); beginEdit(); };
 }
 {
