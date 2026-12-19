@@ -133,9 +133,11 @@ export function createStudio(ctx) {
 
   const entry = (editor, ix, id, extra) => h('li', {}, h('button', { type: 'button', class: 'pick', onclick: () => { editor.select(id); showMap(); } },
     h('span', { class: 'tag', text: KIND_WORD[ix.info.get(id).kind] }), ' ', ix.label.get(id)), extra);
+  // Empty tabs would otherwise be a dead end: give them a button back to the map.
+  const emptyNote = (text) => h('div', { class: 'empty-tab' }, h('p', { text }), h('button', { type: 'button', class: 'show-map', text: 'Show the map', onclick: () => showMap() }));
   function renderClaims(root) {
     const editor = ed(), ix = studioIndex(editor);
-    if (!ix.claims.length) { root.replaceChildren(h('h2', { text: 'Claims' }), h('p', { text: 'No claims yet. Select a topic, set its Kind to Claim, then add supporting and objecting topics with Link or Quick add.' })); return; }
+    if (!ix.claims.length) { root.replaceChildren(h('h2', { text: 'Claims' }), emptyNote('No claims yet. Select a topic, set its Kind to Claim, then add supporting and objecting topics with Link or Quick add.')); return; }
     if (!claimId || !ix.claims.includes(claimId)) claimId = ix.claims.includes(editor.selectedId) ? editor.selectedId : ix.claims[0];
     const pick = h('select', { id: 'claim-pick', 'aria-label': 'Claim to examine', onchange: () => { claimId = pick.value; renderStudio(); } }, ...ix.claims.slice(0, 500).map((id) => h('option', { value: id, text: ix.label.get(id), selected: id === claimId })));
     const side = (type) => {
@@ -148,7 +150,7 @@ export function createStudio(ctx) {
   }
   function renderSources(root) {
     const editor = ed(), ix = studioIndex(editor);
-    if (!ix.sources.length) { root.replaceChildren(h('h2', { text: 'Sources' }), h('p', { text: 'No sources yet. Select a topic and set its Kind to Source, then add quotes here.' })); return; }
+    if (!ix.sources.length) { root.replaceChildren(h('h2', { text: 'Sources' }), emptyNote('No sources yet. Select a topic and set its Kind to Source, then add quotes here.')); return; }
     root.replaceChildren(h('h2', { text: 'Sources' }), ...ix.sources.slice(0, 500).map((sid) => {
       const quotes = ix.quotesOf(sid), linked = [...(ix.out.get(sid) ?? []).map((l) => ({ l, other: l.to })), ...(ix.into.get(sid) ?? []).map((l) => ({ l, other: l.from }))];
       const text = h('textarea', { rows: 2, maxlength: 10000, 'aria-label': `New quote from ${ix.label.get(sid)}` }), where = h('input', { type: 'text', maxlength: 64, placeholder: 'page or line', 'aria-label': 'Where in the source' });
@@ -163,7 +165,7 @@ export function createStudio(ctx) {
   function renderQuestions(root) {
     const editor = ed(), ix = studioIndex(editor);
     const sec = (title, ids, none) => h('section', { class: 'open-list', 'aria-label': title }, h('h3', { text: `${title} (${ids.length})` }), ids.length ? h('ul', {}, ...ids.slice(0, 500).map((id) => entry(editor, ix, id))) : h('p', { class: 'muted', text: none }));
-    root.replaceChildren(h('h2', { text: 'Open questions' }), sec('Claims with no support', ix.unsupportedClaims, 'Every claim has at least one supporting topic.'), sec('Questions with no answer', ix.unansweredQuestions, 'Every question has an answer (a topic that supports it).'));
+    root.replaceChildren(h('h2', { text: 'Open questions' }), sec('Claims with no support', ix.unsupportedClaims, 'Every claim has at least one supporting topic.'), sec('Questions with no answer', ix.unansweredQuestions, 'Every question has an answer (a topic that supports it).'), ix.unsupportedClaims.length || ix.unansweredQuestions.length ? null : emptyNote('Nothing is open. Mark a topic as a Claim or Question in Topic details to see it here.'));
   }
   function renderStudio() {
     const root = $('studio-view'); if (view === 'map') return;
