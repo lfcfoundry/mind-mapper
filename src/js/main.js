@@ -281,6 +281,20 @@ function zoomView(base, point, factor) {
   // Keep an already smaller view after resize/document edits from jumping inward.
   return zoomAt(base, point, factor, Math.min(base.scale, minimumZoom(editor.layout.bounds, size.width, size.height)));
 }
+// Smooth zoom: wheel, touchpad and the + and - buttons ask for a zoom change; the view eases toward it over about a tenth of a second instead of jumping.
+let zoomGoal = null;
+const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function zoomSmooth(point, factor) {
+  if (calmMotion.matches) { view = zoomView(view, point, factor); invalidate(); return; }
+  if (zoomGoal) { zoomGoal.point = point; zoomGoal.left *= factor; } else { zoomGoal = { point, left: factor, last: performance.now() }; requestAnimationFrame(zoomStep); }
+}
+function zoomStep(now) {
+  const g = zoomGoal; if (!g) return; const dt = Math.min(50, now - g.last); g.last = now;
+  const share = 1 - Math.exp(-dt / 55), step = Math.exp(Math.log(g.left) * share), before = view.scale;
+  view = zoomView(view, g.point, step); g.left /= step; invalidate();
+  if (Math.abs(Math.log(g.left)) < 0.002 || Math.abs(view.scale - before) < before * 1e-6) { zoomGoal = null; return; }
+  requestAnimationFrame(zoomStep);
+}
 let studio;
 function refreshOutline(focusSelected = false, followSelection = false) {
   if (orderedGeneration !== editor.generation || orderedEditor !== editor) { ordered_cache = hierarchy(editor.document).filter(({ node }) => !editor.isHidden(node.id)); orderedGeneration = editor.generation; orderedEditor = editor; }
@@ -387,7 +401,7 @@ $('read-selected').onclick = () => {
 };
 $('focus').onclick = () => { focusOn = !focusOn; $('focus').setAttribute('aria-pressed', String(focusOn)); announce(focusOn ? 'Focus on: the selected topic and its neighbors stay readable; other topics show as bars.' : 'Focus off.'); invalidate(); };
 $('reset').onclick = () => { view = resetView(size.width, size.height); invalidate(); };
-for (const [id, factor] of [['zoom-in', 1.25], ['zoom-out', .8]]) $(id).onclick = () => { view = zoomView(view, { x: size.width / 2, y: size.height / 2 }, factor); invalidate(); };
+for (const [id, factor] of [['zoom-in', 1.25], ['zoom-out', .8]]) $(id).onclick = () => { zoomSmooth({ x: size.width / 2, y: size.height / 2 }, factor); };
 $('previous').onclick = () => { page -= 1; refreshOutline(); };
 $('next').onclick = () => { page += 1; refreshOutline(); };
 let tabLeaves = false; canvas.addEventListener('blur', () => { tabLeaves = false; });
@@ -427,15 +441,23 @@ $('app').addEventListener('keydown', (event) => {
 studio = createStudio({ $, getEditor: () => editor, afterEdit: () => { markChanged(); update(); }, announce, showMap: () => { studio.setView('map'); update(true); reveal(); }, redraw: () => { resize(); invalidate(); } });
 studio.refresh();
 // Paste a list on the map: each line becomes a topic under the selected one; indentation makes sub-topics; one Undo takes it all back.
-document.addEventListener('paste', (event) => {
+function pasteIntoSelected(text) { // shared by Ctrl+V and the Paste a list box
+  const { items, cut } = parseOutline(text); if (!items.length) { flash('There is nothing to paste.'); return false; }
+  const id = editor.selectedId, name = editor.measurement(id)?.label ?? 'the topic', result = editor.pasteList(id, items);
+  if (!result.ok) { flash(result.error.message); return false; }
+  markChanged(); if (editor.document.document.nodes.length <= 60) view = fitView(editor.layout.bounds, size.width, size.height); update(); reveal();
+  announce(`Pasted ${result.added} ${result.added === 1 ? 'topic' : 'topics'} under “${name}”${cut ? ` (the first ${items.length} lines; the rest were left out)` : ''}. Ctrl+Z undoes it.`); return true;
+}
+document.addEventListener('paste', (event) => { // Ctrl+V on the map or outline (or with nothing focused)
   const where = document.activeElement ?? event.target; // Firefox reports the page body as the target, so use the focused element
-  if (editor.editing || where.closest('textarea, input, select') || event.target.closest('textarea, input, select') || !(where === canvas || where.closest('#outline')) || !editor.selectedId) return;
+  if (editor.editing || where.closest('textarea, input, select') || event.target.closest('textarea, input, select') || !(where === document.body || where === canvas || where.closest('#outline')) || !editor.selectedId) return;
   const text = event.clipboardData?.getData('text/plain') ?? ''; if (!text.trim()) return;
-  event.preventDefault(); const { items, cut } = parseOutline(text), id = editor.selectedId, name = editor.measurement(id)?.label ?? 'the topic';
-  const result = editor.pasteList(id, items);
-  if (!result.ok) { flash(result.error.message); return; }
-  markChanged(); if (editor.document.document.nodes.length <= 60) view = fitView(editor.layout.bounds, size.width, size.height); update(); reveal(); announce(`Pasted ${result.added} ${result.added === 1 ? 'topic' : 'topics'} under “${name}”${cut ? ` (the first ${items.length} lines; the rest were left out)` : ''}. Ctrl+Z undoes it.`);
+  event.preventDefault(); pasteIntoSelected(text);
 });
+const pasteDialog = $('paste-dialog');
+$('paste-list').onclick = () => { if (editor.editing) return; $('more-menu')?.removeAttribute('open'); $('paste-parent').textContent = `“${(editor.measurement(editor.selectedId)?.label ?? 'the selected topic').slice(0, 60)}”`; $('paste-text').value = ''; pasteDialog.showModal(); $('paste-text').focus(); };
+$('paste-cancel').onclick = () => pasteDialog.close();
+$('paste-form').onsubmit = (event) => { event.preventDefault(); if (pasteIntoSelected($('paste-text').value)) { pasteDialog.close(); canvas.focus({ preventScroll: true }); } }; // focus the map so Ctrl+Z works at once
 const pointers = new Map(); let gesture = null;
 function local(event) { return screenToViewport({ x: event.clientX, y: event.clientY }, canvas.getBoundingClientRect()); }
 function pair() { const points = Array.from(pointers.values()); return { center: { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }, distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) }; }
@@ -478,8 +500,17 @@ function startDrag(g, point) {
   ghost.textContent = [...node.label].length > 40 ? [...node.label].slice(0, 40).join('') + '…' : node.label; dragLayer.hidden = false; ghost.hidden = false;
   announce(`Picked up ${node.label}. Move it over a topic, then let go. Escape cancels.`); moveDrag(point);
 }
-function moveDrag(point) {
+const EDGE = 48, EDGE_SPEED = 10; // dragging a topic near the map edge pans the map toward it, so far-away targets stay reachable
+function edgeScroll() {
+  const d = gesture?.drag; if (!d) return; d.raf = 0; const p = d.point; if (!p) return;
+  const dx = p.x < EDGE ? EDGE_SPEED * (1 - p.x / EDGE) : p.x > size.width - EDGE ? -EDGE_SPEED * (1 - (size.width - p.x) / EDGE) : 0;
+  const dy = p.y < EDGE ? EDGE_SPEED * (1 - p.y / EDGE) : p.y > size.height - EDGE ? -EDGE_SPEED * (1 - (size.height - p.y) / EDGE) : 0;
+  if (!dx && !dy) return;
+  view = pan(view, dx, dy); invalidate(); moveDrag(p, true); d.raf = requestAnimationFrame(edgeScroll);
+}
+function moveDrag(point, fromScroll) {
   const { ghost, mark } = dragParts(), d = gesture.drag, vertical = /top|bottom/.test(editor.layoutMode);
+  d.point = point; if (!fromScroll && !d.raf) d.raf = requestAnimationFrame(edgeScroll);
   ghost.style.transform = `translate(${Math.round(point.x + 18)}px, ${Math.round(point.y + 26)}px)`;
   const t = dropTarget(editor.layout, editor.document.document.nodes, d.id, viewportToWorld(point, view), vertical); d.target = t && !t.noop ? t : null;
   mark.className = 'drop-mark'; mark.hidden = !t;
@@ -495,7 +526,7 @@ function moveDrag(point) {
   if (t.noop) mark.classList.add('same');
 }
 function endDrag(drop) {
-  const d = gesture?.drag; if (!d) return; gesture.drag = null; if (gesture.timer) clearTimeout(gesture.timer);
+  const d = gesture?.drag; if (!d) return; if (d.raf) cancelAnimationFrame(d.raf); gesture.drag = null; if (gesture.timer) clearTimeout(gesture.timer);
   if (dragLayer) dragLayer.hidden = true;
   if (!drop || !d.target) { announce(drop ? 'Dropped where it already was. Nothing moved.' : 'Move cancelled.'); return; }
   const nodes = editor.document.document.nodes, label = (id) => nodes.find((n) => n.id === id).label;
@@ -526,7 +557,7 @@ canvas.onpointerup = (event) => release(event);
 canvas.onpointercancel = (event) => release(event, true);
 canvas.onlostpointercapture = (event) => release(event, true);
 canvas.ondblclick = (event) => { if (editor.editing) return; editor.select(hitTest(editor.layout, local(event), view)); update(); beginEdit(); };
-canvas.addEventListener('wheel', (event) => { event.preventDefault(); if (editor.editing) return; view = zoomView(view, local(event), Math.exp(-Math.max(-200, Math.min(200, event.deltaY)) * .005)); invalidate(); }, { passive: false });
+canvas.addEventListener('wheel', (event) => { event.preventDefault(); if (editor.editing) return; const dy = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 300 : 1); zoomSmooth(local(event), Math.exp(-Math.max(-150, Math.min(150, dy)) * .003)); }, { passive: false }); // Firefox mouse wheels report lines, not pixels
 function resize() {
   const rect = canvas.getBoundingClientRect(); const next = canvasSize(rect.width, rect.height, window.devicePixelRatio);
   if (size && next.pixelWidth === size.pixelWidth && next.pixelHeight === size.pixelHeight && next.dpr === size.dpr && next.width === size.width && next.height === size.height) return;
@@ -569,7 +600,7 @@ function placeMoreMenu() {
   if (narrow && !menu) {
     menu = document.createElement('details'); menu.id = 'more-menu'; menu.className = 'more-menu';
     menu.innerHTML = '<summary>More</summary><div class="more-list"></div>'; document.querySelector('.toolbar').append(menu);
-    for (const el of [document.querySelector('.layout-pick'), $('delete'), $('undo'), $('redo'), $('theme')]) { const ph = document.createComment('slot'); el.replaceWith(ph); moved.push([el, ph]); menu.lastChild.append(el); }
+    for (const el of [document.querySelector('.layout-pick'), $('paste-list'), $('delete'), $('undo'), $('redo'), $('theme')]) { const ph = document.createComment('slot'); el.replaceWith(ph); moved.push([el, ph]); menu.lastChild.append(el); }
   } else if (!narrow && menu) { for (const [el, ph] of moved.splice(0)) ph.replaceWith(el); menu.remove(); }
 }
 function refreshExtras() {

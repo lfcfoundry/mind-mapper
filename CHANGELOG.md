@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.0 (2026.12.18)
+- New: a Paste a list button (on a phone it sits under More) opens a box where you paste or type a list; Add to map makes one topic per line under the selected topic. Ctrl+V now also works with nothing focused, and the help line under the map mentions it.
+
+## 0.16.0 (2026.12.18)
+- Fixed: zoom is smooth. The mouse wheel, touchpad and the + and - buttons ease to the new size over about a tenth of a second instead of jumping, and a Firefox mouse-wheel notch (which Firefox reports in lines, not pixels) now zooms about a third instead of almost nothing. Nothing eases if the device asks for reduced motion.
+
+## 0.15.0 (2026.12.18)
+- New: Topic details has Move under, a list of topics. Pick one and the selected topic moves to the end of that topic's branches (one Undo step). It works without dragging, so keyboard and small screens can move topics too.
+
+## 0.14.0 (2026.12.18)
+- New: while you drag a topic, holding it near the edge of the map slides the map that way, so a drop spot that is off screen can be reached without letting go.
+
 ## 0.13.0 (2026.12.18)
 - New: paste a list. Copy an outline or bullet list from anywhere, select a topic and press Ctrl+V: each line becomes a topic under it, and indented lines become sub-topics. Bullets and numbers are dropped, up to 500 lines, and one Undo takes the whole paste back.
 
