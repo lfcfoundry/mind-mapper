@@ -143,8 +143,8 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
       context.setLineDash([]);
     }
     if (tint && node.depth === 1) {
-      const r = 11 / view.scale; context.fillStyle = tint; context.beginPath(); context.arc(node.x, node.y, r, 0, Math.PI * 2); context.fill();
-      context.fillStyle = tokens.onAccent; context.font = `700 ${12 / view.scale}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillText(String(branchOf.get(node.id) + 1), node.x, node.y + .5 / view.scale);
+      const bs = Math.min(1, Math.max(.62, view.scale * 1.3)); /* smaller number circles when zoomed out, so they stop covering small topics */ const r = 11 * bs / view.scale; context.fillStyle = tint; context.beginPath(); context.arc(node.x, node.y, r, 0, Math.PI * 2); context.fill();
+      context.fillStyle = tokens.onAccent; context.font = `700 ${12 * bs / view.scale}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillText(String(branchOf.get(node.id) + 1), node.x, node.y + .5 / view.scale);
       context.textAlign = 'start'; context.textBaseline = 'top'; context.font = FONT;
     }
     const kind = editor.kindOf(node.id);

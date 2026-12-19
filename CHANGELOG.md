@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.20.0 (2026.12.18)
+- New: the welcome card offers Paste a list and Open a file next to Add first topic, so lists and files are findable on the first screen. On a phone it shows a touch hint (tap Add first topic, then Next idea) instead of keyboard keys. The branch number circles shrink when the map is zoomed out, so they stop covering small topics.
+
 ## 0.19.0 (2026.12.18)
 - New look, "Text first": topics are text with a thin frame, a faint branch tint and a colored underline; the center topic is a solid dark block; connectors are thinner with round ends; the tool bar and tabs are flat and quiet, with Add child underlined in red. Light and dark themes. Chosen by the owner from three looks.
 
