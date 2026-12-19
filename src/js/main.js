@@ -299,6 +299,7 @@ function zoomView(base, point, factor) {
 let zoomGoal = null;
 const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function zoomSmooth(point, factor) {
+  viewGlide = null;
   if (calmMotion.matches) { view = zoomView(view, point, factor); invalidate(); return; }
   if (zoomGoal) { zoomGoal.point = point; zoomGoal.left *= factor; } else { zoomGoal = { point, left: factor, last: performance.now() }; requestAnimationFrame(zoomStep); }
 }
@@ -308,6 +309,23 @@ function zoomStep(now) {
   view = zoomView(view, g.point, step); g.left /= step; invalidate();
   if (Math.abs(Math.log(g.left)) < 0.002 || Math.abs(view.scale - before) < before * 1e-6) { zoomGoal = null; return; }
   requestAnimationFrame(zoomStep);
+}
+// Fit, Reset and Read selected glide the map to its new place (about a quarter second) instead of jumping; any touch, wheel or new zoom stops the glide where it is.
+let viewGlide = null;
+function glideViewTo(target) {
+  if (calmMotion.matches || !size) { view = target; invalidate(); return; }
+  const c = { x: size.width / 2, y: size.height / 2 }, from = view, f0 = viewportToWorld(c, from), f1 = viewportToWorld(c, target);
+  viewGlide = { from, target, f0, f1, t0: performance.now() };
+  requestAnimationFrame(viewGlideStep);
+}
+function viewGlideStep(now) {
+  const g = viewGlide; if (!g) return;
+  if (g.last && view !== g.last) { viewGlide = null; return; } // something else moved the view (new map, resize): let it win
+  const p = Math.min(1, (now - g.t0) / 260), e = 1 - Math.pow(1 - p, 3);
+  if (p >= 1) { view = g.target; viewGlide = null; invalidate(); return; }
+  const scale = g.from.scale * Math.pow(g.target.scale / g.from.scale, e), cx = g.f0.x + (g.f1.x - g.f0.x) * e, cy = g.f0.y + (g.f1.y - g.f0.y) * e;
+  view = { ...g.from, scale, x: size.width / 2 - cx * scale, y: size.height / 2 - cy * scale }; g.last = view; invalidate();
+  requestAnimationFrame(viewGlideStep);
 }
 let studio;
 function refreshOutline(focusSelected = false, followSelection = false) {
@@ -366,9 +384,11 @@ function beginEdit(typed) {
   $('label-input').focus(); if (typed === undefined) $('label-input').select(); else $('label-input').setSelectionRange(typed.length, typed.length);
   positionEditor();
 }
+let lastMade = null;
 function action(method) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
   const result = diag.time(`edit ${method}`, () => editor[method]());
+  if (result.ok && (method === 'addChild' || method === 'addSibling')) lastMade = editor.selectedId; // double-click on empty space adds beside this one
   if (!result.ok) flash(result.error.message);
   else { announce(`${method === 'deleteSelected' ? 'Branch deleted' : method === 'addSibling' ? 'Topic added beside' : method === 'addChild' ? 'Child added' : method === 'undo' ? 'Undone' : 'Redone'}.`); markChanged(); update(); reveal(); }
   return result;
@@ -407,14 +427,14 @@ $('undo-note-button').onclick = () => { $('undo-note').hidden = true; clearTimeo
 $('delete').onclick = deleteBranch;
 $('undo').onclick = () => action('undo'); $('redo').onclick = () => action('redo');
 $('layout').onchange = () => { diag.time('layout switch', () => editor.setLayout($('layout').value)); view = fitView(editor.layout.bounds, size.width, size.height); update(); announce('Layout changed.'); };
-$('fit').onclick = () => { view = fitView(editor.layout.bounds, size.width, size.height); invalidate(); };
+$('fit').onclick = () => glideViewTo(fitView(editor.layout.bounds, size.width, size.height));
 $('read-selected').onclick = () => {
   const node = editor.layout.nodesById[editor.selectedId]; if (!node) return;
-  view = readView(node, size.width, size.height); invalidate();
+  glideViewTo(readView(node, size.width, size.height));
   announce('Selected topic at 100%. Pan or select another topic in the outline to keep reading.');
 };
 $('focus').onclick = () => { focusOn = !focusOn; $('focus').setAttribute('aria-pressed', String(focusOn)); announce(focusOn ? 'Focus on: the selected topic and its neighbors stay readable; other topics show as bars.' : 'Focus off.'); invalidate(); };
-$('reset').onclick = () => { view = resetView(size.width, size.height); invalidate(); };
+$('reset').onclick = () => glideViewTo(resetView(size.width, size.height));
 for (const [id, factor] of [['zoom-in', 1.25], ['zoom-out', .8]]) $(id).onclick = () => { zoomSmooth({ x: size.width / 2, y: size.height / 2 }, factor); };
 $('previous').onclick = () => { page -= 1; refreshOutline(); };
 $('next').onclick = () => { page += 1; refreshOutline(); };
@@ -476,6 +496,7 @@ const pointers = new Map(); let gesture = null;
 function local(event) { return screenToViewport({ x: event.clientX, y: event.clientY }, canvas.getBoundingClientRect()); }
 function pair() { const points = Array.from(pointers.values()); return { center: { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }, distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) }; }
 canvas.onpointerdown = (event) => {
+  viewGlide = null;
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   if (editor.editing) {
     // Returning alone permits the browser's default pointer focus transfer.
@@ -570,8 +591,16 @@ function release(event, cancel = false) {
 canvas.onpointerup = (event) => release(event);
 canvas.onpointercancel = (event) => release(event, true);
 canvas.onlostpointercapture = (event) => release(event, true);
-canvas.ondblclick = (event) => { if (editor.editing) return; editor.select(hitTest(editor.layout, local(event), view)); update(); beginEdit(); };
-canvas.addEventListener('wheel', (event) => { event.preventDefault(); if (editor.editing) return; const dy = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 300 : 1); zoomSmooth(local(event), Math.exp(-Math.max(-150, Math.min(150, dy)) * .003)); }, { passive: false }); // Firefox mouse wheels report lines, not pixels
+canvas.ondblclick = (event) => {
+  if (editor.editing) return;
+  const hit = hitTest(editor.layout, local(event), view);
+  if (hit) { editor.select(hit); update(); beginEdit(); return; }
+  // Double-click on empty space: a new topic beside the last one made (same parent); with none yet, a child of the center.
+  const beside = lastMade && lastMade !== editor.rootId && editor.layout.nodesById[lastMade] ? lastMade : null;
+  editor.select(beside || editor.rootId); update();
+  if (action(beside ? 'addSibling' : 'addChild')?.ok) { beginEdit(); fresh = true; }
+};
+canvas.addEventListener('wheel', (event) => { event.preventDefault(); if (editor.editing) return; const dy = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 300 : 1); const pinch = event.ctrlKey, limit = pinch ? 30 : 150; zoomSmooth(local(event), Math.exp(-Math.max(-limit, Math.min(limit, dy)) * (pinch ? .011 : .003))); }, { passive: false }); // Firefox mouse wheels report lines, not pixels; a touchpad pinch arrives as small Ctrl+wheel steps, so it gets a stronger factor
 function resize() {
   const rect = canvas.getBoundingClientRect(); const next = canvasSize(rect.width, rect.height, window.devicePixelRatio);
   if (size && next.pixelWidth === size.pixelWidth && next.pixelHeight === size.pixelHeight && next.dpr === size.dpr && next.width === size.width && next.height === size.height) return;
