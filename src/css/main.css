@@ -184,3 +184,11 @@ button.mini { padding: 2px 8px; min-height: 28px; font-size: 12px; margin-left: 
 #undo-note { position: absolute; left: 8px; right: 8px; margin-inline: auto; width: max-content; max-width: calc(100% - 16px); bottom: 74px; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 14px; background: var(--surface); border: 2px solid var(--accent); border-radius: 8px; font-size: 14px; color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }
 #undo-note[hidden] { display: none; }
 #undo-note button { min-height: 32px; font-weight: 700; }
+
+#paste-dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 18px 20px; width: min(480px, calc(100vw - 32px)); }
+#paste-dialog::backdrop { background: rgba(0, 0, 0, .35); }
+#paste-dialog h2 { margin: 0 0 6px; font-size: 18px; }
+#paste-dialog .paste-help { margin: 0 0 10px; font-size: 14px; }
+#paste-dialog .paste-label { display: block; font-size: 13px; margin-bottom: 4px; }
+#paste-text { width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink); resize: vertical; }
+#paste-dialog .ed-actions { display: flex; gap: 8px; margin-top: 12px; }

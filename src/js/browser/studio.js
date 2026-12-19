@@ -109,6 +109,18 @@ export function createStudio(ctx) {
       nb.parent ? goto(nb.parent, `Parent: ${labelOf(editor, nb.parent)}`) : null,
       ...nb.children.slice(0, 12).map((c) => goto(c, `Child: ${labelOf(editor, c)}`)), nb.children.length > 12 ? h('li', { class: 'muted', text: `and ${nb.children.length - 12} more children (use the outline)` }) : null,
       ...nb.linked.slice(0, 12).map((l) => goto(l.id, `${LINK_WORD[l.type]} ${l.outgoing ? '→' : '←'} ${labelOf(editor, l.id)}`))));
+    // Move to...: pick a new parent from a list; the topic goes to the end of that parent's children (one Undo step). Needs no dragging, so it works with keyboard, touch and tiny screens.
+    const moveField = (() => {
+      const all = editor.document.document.nodes; if (id === editor.rootId || all.length < 2 || all.length > 400) return null;
+      const self = all.find((n) => n.id === id); const below = new Set([id]); let grew = true;
+      while (grew) { grew = false; for (const n of all) if (!below.has(n.id) && below.has(n.parentId)) { below.add(n.id); grew = true; } }
+      const targets = all.filter((n) => !below.has(n.id) && n.id !== self.parentId); if (!targets.length) return null;
+      const pick = h('select', { id: 'move-pick', 'aria-label': 'Move the selected topic under another topic', onchange: () => {
+        if (!pick.value) return; const to = pick.value, name = labelOf(editor, to); const r = editor.moveTopic(id, to, all.filter((n) => n.parentId === to).length);
+        if (!r.ok) { announce(r.error.message); return; } afterEdit(); renderDetails(true); showMap(); announce(`Moved under “${name}”. Ctrl+Z undoes it.`);
+      } }, h('option', { value: '', text: 'Choose a topic…' }), ...targets.map((n) => h('option', { value: n.id, text: labelOf(editor, n.id).slice(0, 48) })));
+      return h('div', { class: 'field' }, h('label', { for: 'move-pick', text: 'Move under' }), pick);
+    })();
     box.replaceChildren(
       h('div', { class: 'field' }, h('label', { for: 'kind-pick', text: 'Kind' }), kind),
       h('div', { class: 'field' }, h('label', { for: 'status-input', text: 'Status' }), status),
@@ -116,7 +128,7 @@ export function createStudio(ctx) {
       h('div', { class: 'field' }, h('label', { for: 'link-type', text: 'Link' }), linkType, linkBtn),
       links.length ? list : h('p', { class: 'muted', text: 'No links yet.' }),
       around,
-      h('div', { class: 'field' }, h('label', { for: 'quick-add', text: 'Quick add' }), quick, quickGo));
+      h('div', { class: 'field' }, h('label', { for: 'quick-add', text: 'Quick add' }), quick, quickGo), moveField);
   }
 
   const entry = (editor, ix, id, extra) => h('li', {}, h('button', { type: 'button', class: 'pick', onclick: () => { editor.select(id); showMap(); } },
