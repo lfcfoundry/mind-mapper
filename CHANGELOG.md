@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.24.0 (2026.12.18)
+- New: the empty Claims, Sources and Open questions tabs have a Show the map button, so they are no longer a dead end.
+
 ## 0.23.0 (2026.12.18)
 - New: Fit to screen, Reset view and Read selected glide the map into place instead of jumping.
 

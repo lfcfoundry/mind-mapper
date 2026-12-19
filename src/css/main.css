@@ -140,6 +140,7 @@ kbd { font: inherit; font-size: 12px; padding: 1px 5px; border: 1px solid var(--
 .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; color: var(--ink); background: var(--surface); }
 button.pick { text-align: left; border-color: transparent; background: transparent; padding: 4px 6px; border-radius: 6px; } button.pick:hover { background: var(--root-surface); }
 button.mini { padding: 2px 8px; min-height: 28px; font-size: 12px; margin-left: 6px; }
+.empty-tab { margin: 8px 0; } .empty-tab button.show-map { margin-top: 4px; }
 .muted { color: var(--muted); } 
 .details-panel { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
 .details-panel .field { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 6px 0; } .details-panel .field label { min-width: 52px; font-size: 13px; color: var(--muted); }
