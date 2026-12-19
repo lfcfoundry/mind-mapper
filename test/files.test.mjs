@@ -4,7 +4,7 @@ import { newMapV2 } from '../src/js/model/v2.js';
 import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, AUTOSAVE_KEY } from '../src/js/browser/files.js';
 
 const doc = () => newMapV2({ id: 'm', rootId: 'root', rootLabel: 'Root', title: 'Trip plan' });
-const fakeStorage = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
+const fakeStorage = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
 
 test('file names are safe and never empty', () => {
   assert.equal(fileNameFor('Trip plan'), 'Trip-plan.mindmap.json');
@@ -28,4 +28,16 @@ test('autosave round-trips and tolerates missing or broken storage', () => {
   s.setItem(AUTOSAVE_KEY, 'garbage'); assert.equal(readAutosave(s).ok, false);
   const broken = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } };
   assert.equal(readAutosave(broken), null); assert.equal(writeAutosave(broken, doc()), false);
+});
+test('big maps go to the large database and the small box never holds a stale copy', async () => {
+  const { saveText, LOCAL_MAX_CHARS } = await import('../src/js/browser/big-store.js');
+  const s = fakeStorage(); const mem = { v: null }; const idb = { put: async (t) => { mem.v = t; }, get: async () => mem.v };
+  let r = saveText(s, idb, 'k', 'small'); assert.equal(r.local, true); assert.equal(await r.done, true); assert.equal(s.getItem('k'), 'small'); assert.equal(mem.v, 'small');
+  r = saveText(s, idb, 'k', 'x'.repeat(LOCAL_MAX_CHARS + 1)); assert.equal(r.local, false); assert.equal(await r.done, true); assert.equal(s.getItem('k'), null); assert.equal(mem.v.length, LOCAL_MAX_CHARS + 1);
+  const refuse = { put: async () => { throw new Error('no'); } };
+  r = saveText(s, refuse, 'k', 'x'.repeat(LOCAL_MAX_CHARS + 1)); assert.equal(await r.done, false);
+  r = saveText(s, refuse, 'k', 'ok'); assert.equal(await r.done, true);
+  const full = { getItem() { return null; }, setItem() { throw new Error('quota'); }, removeItem() {} };
+  r = saveText(full, idb, 'k', 'y'); assert.equal(r.local, false); assert.equal(await r.done, true);
+  assert.equal(await saveText(null, null, 'k', 'z').done, false);
 });

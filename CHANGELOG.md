@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.18.0 (2026.12.18)
+- Fixed: big maps now autosave. The automatic copy also goes to the browser's large database, so maps of 40,000 topics or more (the small box failed near 35,000) come back after closing and reopening the tab. If nothing can store the map, the note says to use Save file and closing the tab asks first. Checked at 50,000 topics, and at 40,000 topics with longer labels, in Chromium 156, Firefox 158 and WebKitGTK 2.54.5 (phones not tested).
+
 ## 0.17.0 (2026.12.18)
 - New: a Paste a list button (on a phone it sits under More) opens a box where you paste or type a list; Add to map makes one topic per line under the selected topic. Ctrl+V now also works with nothing focused, and the help line under the map mentions it.
 

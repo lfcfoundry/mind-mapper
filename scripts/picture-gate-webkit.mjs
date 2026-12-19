@@ -31,7 +31,7 @@ async function fit(w, h) { // make the page viewport exactly w x h
 const url = 'file://' + root + 'dist/mind-mapper.html';
 for (const [state, w, h, act, empty, alt] of states) {
   if (!(await fit(w, h))) console.log('  (viewport not exact for', state + ')');
-  await s.go(url); await s.eval('try{localStorage.clear()}catch(e){}'); await s.go(url);
+  await s.go(url); await s.evalAsync('const cb=arguments[arguments.length-1];try{localStorage.clear()}catch(e){}'+"new Promise(r=>{try{const q=indexedDB.deleteDatabase('mind-mapper');q.onsuccess=q.onerror=q.onblocked=()=>r()}catch(e){r()}}).then(()=>cb(1))"); await s.go(url);
   if (!empty) {
     await s.eval("const dt=new DataTransfer();dt.items.add(new File([arguments[0]],'trip.json'));const i=document.getElementById('file');i.files=dt.files;i.dispatchEvent(new Event('change'));", [alt ? studio : sample]);
     for (let k = 0; k < 100 && !/Opened/.test(await s.eval("return document.getElementById('app-status').textContent")); k++) await sleep(100);

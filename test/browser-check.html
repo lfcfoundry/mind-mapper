@@ -3,8 +3,9 @@
 const report={userAgent:navigator.userAgent,dpr:devicePixelRatio,startedAt:new Date().toISOString(),kind:'Synthetic DOM/Canvas checks; physical gestures not tested',checks:[],errors:[]};
 const check=(ok,name)=>{report.checks.push({name,passed:!!ok});if(!ok)throw Error(name);};
 const wait=()=>new Promise(r=>setTimeout(r,100));
+const clearAll=async()=>{try{localStorage.clear();}catch(e){}await new Promise(r=>{try{const q=indexedDB.deleteDatabase('mind-mapper');q.onsuccess=q.onerror=q.onblocked=()=>r();}catch(e){r();}});};
 try{for(const width of [360,1280]){
- try{localStorage.clear();}catch(e){}const frame=document.createElement('iframe');frame.style.cssText=`width:${width}px;height:950px;border:0`;document.body.append(frame);
+ await clearAll();const frame=document.createElement('iframe');frame.style.cssText=`width:${width}px;height:950px;border:0`;document.body.append(frame);
  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error(`${width}: frame load timed out`)),8000);frame.onload=()=>{clearTimeout(timeout);resolve();};frame.src='/mind-mapper.html';});await wait();
  const d=frame.contentDocument,w=frame.contentWindow,$=id=>d.getElementById(id),canvas=$('map'),stage=$('stage').getBoundingClientRect();
  check(canvas.width>0&&canvas.height>0,`${width}: Canvas initialized`);
@@ -88,16 +89,22 @@ try{for(const width of [360,1280]){
  report[width]={stageWidth:stage.width,stageHeight:stage.height};if(width===360)report.canvas=canvas.toDataURL();frame.remove();
 }
 // Focused regressions for autosave/reload, storage restrictions, and asynchronous file open.
-localStorage.clear();
+await clearAll();
 const lifeFrame=document.createElement('iframe');lifeFrame.style.cssText='width:800px;height:700px;border:0';document.body.append(lifeFrame);
 await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('lifecycle frame load timed out')),8000);lifeFrame.onload=()=>{clearTimeout(timeout);resolve();};lifeFrame.src='/mind-mapper.html';});
 let ld=lifeFrame.contentDocument,lw=lifeFrame.contentWindow,lifeId=()=>new Promise(r=>setTimeout(r,25));
 const storageKey='mind-mapper:autosave:v2',originalSetItem=lw.Storage.prototype.setItem;
 lw.Storage.prototype.setItem=function(key,value){if(key===storageKey)throw new Error('synthetic quota failure');return originalSetItem.call(this,key,value);};
+const originalPut=lw.IDBObjectStore.prototype.put;lw.IDBObjectStore.prototype.put=function(){throw new Error('synthetic database failure');};
 ld.querySelector('#edit').click();ld.querySelector('#label-input').value='Autosave write failure';ld.querySelector('#editor').requestSubmit();
 check(ld.querySelector('#save-note').textContent.includes('autosave pending'), 'autosave write is not reported successful while pending');
 await new Promise(r=>setTimeout(r,500));
 check(ld.querySelector('#save-note').textContent.includes('autosave failed')&&!localStorage.getItem(storageKey), 'autosave write failure is reported and stores no success');
+lw.IDBObjectStore.prototype.put=originalPut;
+// The small box refuses but the large database works: the map is still safely stored.
+ld.querySelector('#edit').click();ld.querySelector('#label-input').value='Only the large database works';ld.querySelector('#editor').requestSubmit();
+await new Promise(r=>setTimeout(r,700));
+check(/^Autosaved|autosaved in this browser/.test(ld.querySelector('#save-note').textContent)&&!localStorage.getItem(storageKey),'a refused small box is covered by the large database');
 lw.Storage.prototype.setItem=originalSetItem;
 ld.querySelector('#edit').click();ld.querySelector('#label-input').value='Immediate reload recovery';ld.querySelector('#editor').requestSubmit();
 const pending=ld.querySelector('#save-note').textContent;
@@ -154,7 +161,7 @@ check(ld.querySelector('#outline button')?.textContent==='Latest selection wins'
 lifeFrame.remove();
 const sourceHtml=await (await fetch('/mind-mapper.html')).text();
 const startTag='<scr'+'ipt>',endTag='</scr'+'ipt>';
-const denyScript=startTag+'try{Object.defineProperty(window,"localStorage",{configurable:true,get(){throw new DOMException("blocked","SecurityError")}});window.__storageDeniedInstalled=true}catch{window.__storageDeniedInstalled=false}'+endTag+startTag;
+const denyScript=startTag+'try{Object.defineProperty(window,"localStorage",{configurable:true,get(){throw new DOMException("blocked","SecurityError")}});Object.defineProperty(window,"indexedDB",{configurable:true,get(){throw new DOMException("blocked","SecurityError")}});window.__storageDeniedInstalled=true}catch{window.__storageDeniedInstalled=false}'+endTag+startTag;
 const deniedHtml=sourceHtml.replace(startTag,denyScript);
 check(deniedHtml!==sourceHtml,'storage-denial fixture injection point exists');
 const deniedUrl=URL.createObjectURL(new Blob([deniedHtml],{type:'text/html'}));

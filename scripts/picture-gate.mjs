@@ -36,7 +36,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function shot(browser, name, width, height, act, empty = false, alt = false) {
   const page = await browser.newPage(); await page.setViewport({ width, height, deviceScaleFactor: 1 });
   await page.goto('file://' + root + 'dist/mind-mapper.html');
-  await page.evaluate(() => { try { localStorage.clear(); } catch {} });
+  await page.evaluate(async () => { try { localStorage.clear(); } catch {} await new Promise(r=>{try{const q=indexedDB.deleteDatabase('mind-mapper');q.onsuccess=q.onerror=q.onblocked=()=>r()}catch(e){r()}}); });
   await page.goto('file://' + root + 'dist/mind-mapper.html');
   if (!empty) await page.evaluate((txt) => { const dt = new DataTransfer(); dt.items.add(new File([txt], 'trip.json')); const i = document.getElementById('file'); i.files = dt.files; i.dispatchEvent(new Event('change')); }, alt ? studio : sample);
   if (!empty) await page.waitForFunction(() => /Opened/.test(document.getElementById('app-status').textContent), { timeout: 10000 });
