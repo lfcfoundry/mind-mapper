@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.0 (2026.12.18)
+- New: Fit to screen, Reset view and Read selected glide the map into place instead of jumping.
+
+## 0.22.0 (2026.12.18)
+- New: double-click on empty space adds a topic beside the last one you made (same parent), ready to type; with none yet it becomes a child of the center.
+
+## 0.21.0 (2026.12.18)
+- Better: a touchpad pinch now zooms about three times faster per movement; mouse wheel zoom is unchanged.
+
 ## 0.20.0 (2026.12.18)
 - New: the welcome card offers Paste a list and Open a file next to Add first topic, so lists and files are findable on the first screen. On a phone it shows a touch hint (tap Add first topic, then Next idea) instead of keyboard keys. The branch number circles shrink when the map is zoomed out, so they stop covering small topics.
 
