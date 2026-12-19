@@ -22,7 +22,7 @@ The Canvas is focusable with visible focus. Arrow keys navigate hierarchy/preord
 
 ## Files and recovery
 
-The File menu creates a new map, opens a JSON map from the browser file picker, and downloads the current map as JSON. Opening parses and validates the complete document before replacing the current map; files over 5 MiB are rejected. Failed reads or malformed files leave the current map in place.
+The File menu creates a new map, opens a JSON map from the browser file picker, and downloads the current map as JSON. Opening parses and validates the complete document before replacing the current map; files over 12 MiB are rejected. This cap admits the large-map tester's 100,000-topic cross-link fixture (about 9.1 MB) while bounding imports. Failed reads or malformed files leave the current map in place.
 
 Accepted edits are autosaved to origin-scoped browser local storage after 400 ms of inactivity, and a pending save is flushed when the page becomes hidden or is being closed. These writes are best-effort: a browser may block storage or reject writes because of quota or policy. The status line reports pending, successful, unavailable, or failed autosave; use **File → Save file** for a portable copy. Autosave does not preserve undo/redo history, browser storage may be cleared or evicted, and pagehide flushing cannot guarantee recovery after a crash or power loss. Opening a file after changing the map asks before discarding those changes.
 

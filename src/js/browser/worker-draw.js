@@ -72,7 +72,8 @@ function workerBody() {
           g.strokeStyle = t.accent; g.lineWidth = 2 / S; g.beginPath(); g.roundRect(x + inset, y + inset, w - inset * 2, h - inset * 2, Math.max(0, r - inset)); g.stroke();
         }
         if (tint && d === 1) {
-          g.fillStyle = tint; g.beginPath(); g.arc(x, y, 11 / S, 0, Math.PI * 2); g.fill();
+          const badgeScale = Math.min(1, Math.max(.62, S * 1.3));
+          g.fillStyle = tint; g.beginPath(); g.arc(x, y, 11 * badgeScale / S, 0, Math.PI * 2); g.fill();
         }
       }
       for (let j = 0; j < lines; j++) bars.rect(x + 16, y + 14 + j * lineH + 6, Math.max(8, (w - 32) * (j === lines - 1 && lines > 1 ? .6 : 1)), 7);

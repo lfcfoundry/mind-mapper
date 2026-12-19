@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0 (2026.12.18)
+- Faster large-map movement: from 5,000 topics up, panning and zooming transform the last complete Canvas picture while you move, then redraw it sharply when you stop. The v1/v2 map data, layout and saved files are unchanged. On the tested 20k–100k cross-links maps, movement improved substantially in Chromium 156; first visible map time remains similar and is documented with the measurements.
+- The file limit is 12 MiB so the 100,000-topic tester map (about 9.1 MB) can be opened.
+
 ## 0.20.0 (2026.12.18)
 - New: the welcome card offers Paste a list and Open a file next to Add first topic, so lists and files are findable on the first screen. On a phone it shows a touch hint (tap Add first topic, then Next idea) instead of keyboard keys. The branch number circles shrink when the map is zoomed out, so they stop covering small topics.
 

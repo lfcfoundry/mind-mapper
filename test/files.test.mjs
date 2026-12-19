@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newMapV2 } from '../src/js/model/v2.js';
-import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, AUTOSAVE_KEY } from '../src/js/browser/files.js';
+import { fileNameFor, loadFromText, toFileText, readAutosave, writeAutosave, AUTOSAVE_KEY, MAX_FILE_BYTES } from '../src/js/browser/files.js';
 
 const doc = () => newMapV2({ id: 'm', rootId: 'root', rootLabel: 'Root', title: 'Trip plan' });
 const fakeStorage = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
@@ -21,6 +21,10 @@ test('bad files give plain-words errors', () => {
   for (const text of ['', '   ', 'not json', '{"format":"other"}']) {
     const r = loadFromText(text); assert.equal(r.ok, false); assert.match(r.message, /empty|not a valid/);
   }
+});
+test('file-size ceiling admits the 100k large-map fixture but remains bounded', () => {
+  assert.equal(MAX_FILE_BYTES, 12 * 1024 * 1024);
+  assert.ok(MAX_FILE_BYTES > 9_127_331, 'the deterministic 100k cross-link fixture fits');
 });
 test('autosave round-trips and tolerates missing or broken storage', () => {
   const s = fakeStorage(); assert.equal(readAutosave(s), null);
