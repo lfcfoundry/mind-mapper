@@ -192,3 +192,21 @@ button.mini { padding: 2px 8px; min-height: 28px; font-size: 12px; margin-left: 
 #paste-dialog .paste-label { display: block; font-size: 13px; margin-bottom: 4px; }
 #paste-text { width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink); resize: vertical; }
 #paste-dialog .ed-actions { display: flex; gap: 8px; margin-top: 12px; }
+
+/* Look B: Text first */
+header { background: var(--canvas); border-bottom: 0; padding: 14px 24px 4px; }
+.eyebrow { display: none; }
+h1 { font-size: 21px; letter-spacing: -.02em; font-weight: 750; }
+.toolbar { background: var(--canvas); border-bottom: 0; padding: 4px 20px; }
+.toolbar button, .toolbar .file-menu summary { border-radius: 4px; font-weight: 500; }
+.toolbar #add { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; text-decoration-color: var(--accent); }
+.toolbar #add:hover:enabled { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 3px; }
+.view-tabs { background: var(--canvas); border-bottom: 1px solid var(--border); padding: 0 24px; gap: 8px; }
+.view-tabs button { font-size: 15px; padding: 8px 14px; }
+#stage { background: var(--canvas); }
+aside { background: var(--canvas); border-left: 1px solid var(--border); }
+.view-pill { border-radius: 6px; border: 0; box-shadow: 0 0 0 1px var(--border); }
+.view-pill button { border-radius: 4px; }
+#outline button { border-radius: 2px; }
+footer { padding: 6px 24px; }
+aside summary { min-height: 34px; display: flex; align-items: center; }

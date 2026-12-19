@@ -87,6 +87,17 @@ The HTML outline must communicate the same node hierarchy, order, root, and sele
 - **Claims, Sources and Open questions screens.** Plain HTML on the neutral canvas, bordered surface panels with the same corner and spacing scale as the rest, headings of two sizes, kind chips as text, and every listed topic a text button that shows it in the map. Claims puts "Supports" and "Contradicts" in two side-by-side panels (stacked on phones). No decoration, no colored fills for meaning.
 - **Not covered by this amendment or tested in the cloud:** screen readers, forced colors, text enlargement and real phones. Cross-link label collisions with hierarchy lines are possible in dense maps; later work may add label placement.
 
+## Text-first look (0.19.0 amendment, chosen by the owner 12.18)
+
+The owner chose the "Text first" look over Soft cards and today's look. It changes how topics and chrome are drawn; every rule above still applies except where this section says otherwise.
+
+- **Topics.** An ordinary topic keeps a thin neutral frame (the `border` role, 1px, still at least 3:1 against the canvas), gains a very faint tint of its branch color (5% in the light theme, 10% in dark; text contrast stays above 4.5:1) and a 2.5px underline in its branch color. Topics under a branch always show the branch number on the top-level topic. Corners are 6px at most.
+- **Center topic.** A solid block in the `ink` role with `canvas`-colored text, still the heaviest object on the map and still named as root in the outline and accessible text.
+- **Connectors.** Branch-colored, 1.75px, round ends. Cross-links are unchanged.
+- **Toolbar and tabs.** Flat: no card or border around the tool bar, plain text buttons with modest 4px corners. Add child is underlined in the `accent` role (the single accent mark in the bar); the active tab keeps the bold text and accent underline from the thinking-studio amendment. The header drops the small LFCFOUNDRY line.
+- **Selection, editing, focus, error** states are unchanged (accent frame, dashed editing frame, focus outline).
+- **Not covered or tested in the cloud:** real phones, screen readers, forced colors and text enlargement.
+
 ## Required review checklist
 
 - [ ] Consult this standard before changing visual work; identify the affected Canvas, HTML, responsive, and future-export surfaces.

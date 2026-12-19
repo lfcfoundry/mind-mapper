@@ -6,6 +6,9 @@ function box(context, mode, x, y, w, h, r) {
   if (typeof context.roundRect === 'function') { context.beginPath(); context.roundRect(x, y, w, h, r); context[mode](); }
   else context[mode === 'fill' ? 'fillRect' : 'strokeRect'](x, y, w, h);
 }
+// Mixes two #rrggbb colors (cached): the soft fill under a branch-colored topic.
+const mixCache = new Map();
+function mixHex(a, b, t) { const key = a + b + t; let v = mixCache.get(key); if (v) return v; const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); const x = p(a), y = p(b); v = '#' + x.map((c, i) => Math.round(c * t + y[i] * (1 - t)).toString(16).padStart(2, '0')).join(''); mixCache.set(key, v); return v; }
 // Draft-only: branch index per node (root has none) so colors can follow the top-level branch.
 const branchCache = new WeakMap();
 function* branchIndexesSteps(edges, due) {
@@ -80,13 +83,14 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   context.clearRect(0, 0, size.width, size.height);
   context.fillStyle = tokens.canvas;
   context.fillRect(0, 0, size.width, size.height);
+  const dark = tokens.canvas < '#80'; // dark theme: fills mix a little more of the branch color
   context.translate(view.x, view.y); context.scale(view.scale, view.scale);
   context.lineWidth = 1.5 / view.scale; context.strokeStyle = tokens.connector;
   if (!colors) context.beginPath();
   let edgeCount = 0;
   for (const edge of editor.layout.structuralEdges) {
     if ((++edgeCount & 1023) === 0 && sliceDue()) { if (!colors) { context.stroke(); context.beginPath(); } yield; }
-    if (colors) { context.beginPath(); context.strokeStyle = colorFor(edge.childId); context.lineWidth = 2.5 / view.scale; }
+    if (colors) { context.beginPath(); context.strokeStyle = colorFor(edge.childId); context.lineWidth = 1.75 / view.scale; context.lineCap = 'round'; }
     const a = edge.from, b = edge.to, dx = b.x - a.x, dy = b.y - a.y;
     context.moveTo(a.x, a.y);
     // Gentle S-curves for axis-aligned layouts; straight spokes stay straight in the radial layout.
@@ -114,7 +118,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
     if (greek && !bars) bars = new Path2D();
     const progress = options.enter && options.enter.get(node.id);
     if (progress !== undefined) { context.save(); const cx = node.x + node.width / 2, cy = node.y + node.height / 2, k = .9 + .1 * progress; context.globalAlpha = progress; context.translate(cx, cy); context.scale(k, k); context.translate(-cx, -cy); }
-    const radius = Math.min(8, node.height / 2), tint = colorFor(node.id);
+    const radius = Math.min(6, node.height / 2), tint = colorFor(node.id);
     if (greek && progress === undefined && !selected && !editing && !(tint && node.depth === 1) && typeof Path2D.prototype.roundRect === 'function') {
       if (!batch) batch = { fills: new Map(), strokes: new Map() };
       const fillColor = node.depth === 0 ? tokens.rootSurface : tokens.surface, strokeColor = tint || tokens.border, lw = (node.depth === 0 ? 2 : tint ? 2 : 1) / view.scale;
@@ -122,11 +126,12 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
       const key = strokeColor + '|' + lw; let st = batch.strokes.get(key); if (!st) batch.strokes.set(key, st = { color: strokeColor, width: lw, path: new Path2D() });
       f.roundRect(node.x, node.y, node.width, node.height, radius); st.path.roundRect(node.x, node.y, node.width, node.height, radius);
     } else {
-    context.fillStyle = node.depth === 0 ? tokens.rootSurface : tokens.surface;
+    // Text-first look: the center topic is a solid ink block; other topics keep a thin neutral frame, a faint branch tint and a colored underline.
+    context.fillStyle = node.depth === 0 ? tokens.ink : tint ? mixHex(tint, tokens.surface, dark ? .1 : .05) : tokens.surface;
     box(context, 'fill', node.x, node.y, node.width, node.height, radius);
-    context.setLineDash([]);
-    context.strokeStyle = tint || tokens.border;
-    context.lineWidth = (node.depth === 0 ? 2 : tint ? 2 : 1) / view.scale;
+    context.setLineDash([]); context.strokeStyle = tint || tokens.border;
+    if (node.depth > 0) { context.lineWidth = 2.5 / view.scale; context.beginPath(); context.moveTo(node.x + radius, node.y + node.height - .5); context.lineTo(node.x + node.width - radius, node.y + node.height - .5); context.stroke(); context.strokeStyle = tokens.border; context.lineWidth = 1 / view.scale; }
+    else context.lineWidth = 2 / view.scale;
     box(context, 'stroke', node.x, node.y, node.width, node.height, radius);
     }
     if (selected || editing) {
@@ -149,7 +154,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
       context.fillStyle = tokens.surface; context.fillRect(x0, y0, w, 14 / view.scale); context.strokeStyle = tokens.border; context.lineWidth = 1 / view.scale; context.strokeRect(x0, y0, w, 14 / view.scale);
       context.fillStyle = tokens.ink; context.textAlign = 'center'; context.fillText(TAG[kind], x0 + w / 2, y0 + 7 / view.scale); context.textAlign = 'start'; context.textBaseline = 'top'; context.font = FONT;
     }
-    context.fillStyle = tokens.ink;
+    context.fillStyle = node.depth === 0 ? tokens.canvas : tokens.ink;
     if (greek) { // far out, 16px text is under 3px tall and unreadable: draw each line as a thin bar (cheap) instead of shaping the words
       const ls = editor.measurement(node.id).lines, bar = 7; // all bars go into one path and are filled once after the loop
       for (let i = 0; i < ls.length; i++) bars.rect(node.x + 16, node.y + 14 + i * LINE_HEIGHT + 6, Math.max(8, (node.width - 32) * (i === ls.length - 1 && ls.length > 1 ? .6 : 1)), bar);
