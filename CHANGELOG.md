@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.19.0 (2026.12.18)
+- New look, "Text first": topics are text with a thin frame, a faint branch tint and a colored underline; the center topic is a solid dark block; connectors are thinner with round ends; the tool bar and tabs are flat and quiet, with Add child underlined in red. Light and dark themes. Chosen by the owner from three looks.
+
 ## 0.18.0 (2026.12.18)
 - Fixed: big maps now autosave. The automatic copy also goes to the browser's large database, so maps of 40,000 topics or more (the small box failed near 35,000) come back after closing and reopening the tab. If nothing can store the map, the note says to use Save file and closing the tab asks first. Checked at 50,000 topics, and at 40,000 topics with longer labels, in Chromium 156, Firefox 158 and WebKitGTK 2.54.5 (phones not tested).
 
