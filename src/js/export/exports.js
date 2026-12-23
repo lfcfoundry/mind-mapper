@@ -1,4 +1,5 @@
 // Getting a map back out: an indented list, a picture as SVG, and a map file of one branch. Pure functions.
+import { routeLink, halfway, trace } from '../browser/route.js';
 
 // The map as { nodes in outline order with their depth }, for the whole map or one branch.
 export function branchRows(nodes, fromId) {
@@ -48,17 +49,19 @@ export function toSvg(view, tokens) {
   out.push(`<svg xmlns="${'http:/' + '/www.w3.org/2000/svg'}" width="${Math.ceil(crop?.outWidth ?? b.width)}" height="${Math.ceil(crop?.outHeight ?? b.height)}" viewBox="${b.x} ${b.y} ${b.width} ${b.height}" font-family="system-ui, sans-serif" font-size="16">`);
   out.push(`<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" fill="${tokens.canvas}"/>`);
   for (const e of layout.structuralEdges) out.push(`<path d="${path(e, layout.direction, view.radial)}" fill="none" stroke="${view.color(e.childId) ?? tokens.connector}" stroke-width="1.75"/>`);
+  const words = [];
   for (const l of view.links) {
-    const p = layout.nodesById[l.from], q = layout.nodesById[l.to];
-    const px = p && p.x + p.width / 2, py = p && p.y + p.height / 2, qx = q && q.x + q.width / 2, qy = q && q.y + q.height / 2;
-    const stacked = p && q && Math.abs(px - qx) < Math.max(p.width, q.width) / 2 && Math.abs(py - qy) > p.height + q.height; // loop out to the side, as on screen
-    if (p && q) out.push(`<path d="${stacked ? `M${p.x + p.width} ${py}Q${Math.max(p.x + p.width, q.x + q.width) + 70} ${(py + qy) / 2} ${q.x + q.width} ${qy}` : `M${px} ${py}L${qx} ${qy}`}" fill="none" stroke="${tokens.muted ?? tokens.connector}" stroke-width="1" stroke-dasharray="5 5"><title>${xml(l.type)}</title></path>`);
+    if (!layout.nodesById[l.from] || !layout.nodesById[l.to]) continue;
+    const route = routeLink(layout.nodesById, l.from, l.to), d = [], dash = l.style?.dash ?? 0, stroke = (l.style?.color && tokens.picks?.[l.style.color - 1]) || (tokens.muted ?? tokens.connector), at = (v) => Math.round(v * 10) / 10;
+    trace({ moveTo: (x, y) => d.push(`M${at(x)} ${at(y)}`), lineTo: (x, y) => d.push(`L${at(x)} ${at(y)}`), quadraticCurveTo: (a, b, x, y) => d.push(`Q${at(a)} ${at(b)} ${at(x)} ${at(y)}`) }, route);
+    out.push(`<path d="${d.join('')}" fill="none" stroke="${stroke}" stroke-width="${l.style?.weight ? 2.5 : 1}"${dash === 2 ? '' : ` stroke-dasharray="${dash === 1 ? '1.5 4' : '5 5'}"`}><title>${xml(l.type)}</title></path>`);
+    if (l.label && l.label !== l.type) { const [x, y] = halfway(route); words.push(`<text x="${at(x)}" y="${at(y + 4)}" text-anchor="middle" font-size="12" fill="${tokens.ink}" stroke="${tokens.canvas}" stroke-width="4" paint-order="stroke">${xml(l.label)}</text>`); }
   }
   for (const n of Object.values(layout.nodesById)) {
     const root = n.depth === 0;
     out.push(`<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="6" fill="${root ? tokens.ink : tokens.surface}" stroke="${view.color(n.id) ?? tokens.border}"/>`);
     view.lines(n.id).forEach((line, i) => out.push(`<text x="${n.x + 16}" y="${n.y + 14 + i * view.lineHeight + 13}" fill="${root ? tokens.canvas : tokens.ink}" xml:space="preserve">${xml(line)}</text>`));
   }
-  out.push('</svg>');
+  out.push(...words, '</svg>');
   return out.join('\n');
 }

@@ -1,3 +1,4 @@
+import { routeLink, nearRoute } from './browser/route.js';
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
 import { FONT, LINE_HEIGHT, measureLabel } from './browser/measurement.js';
@@ -212,7 +213,7 @@ function pictureParts() { // the chosen part as a layout of its own, with the co
 $('ex-svg').onclick = () => {
   const p = pictureParts();
   const crop = onScreen() ? { x: -view.x / view.scale, y: -view.y / view.scale, width: size.width / view.scale, height: size.height / view.scale, outWidth: size.width, outHeight: size.height } : null;
-  hand(`${baseName()}.svg`, toSvg({ ...p, crop, radial: editor.layoutMode === 'radial', lines: (id) => editor.measurement(id).lines, lineHeight: LINE_HEIGHT }, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS), 'image/svg+xml');
+  hand(`${baseName()}.svg`, toSvg({ ...p, crop, radial: editor.layoutMode === 'radial', lines: (id) => editor.measurement(id).lines, lineHeight: LINE_HEIGHT }, { ...(theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS), picks: BRANCH_COLORS[theme] }), 'image/svg+xml');
 };
 function screenPng() { // the same zoom and position as the screen, with no selection ring and no buttons, at twice the size or better
   const most = matchMedia('(pointer: coarse)').matches ? 16e6 : 60e6, dpr = Math.min(Math.max(2, devicePixelRatio), Math.sqrt(most / (size.width * size.height)));
@@ -663,7 +664,7 @@ $('app').addEventListener('keydown', (event) => {
   else if (event.key === 'Insert') { event.preventDefault(); if (action('addChild')?.ok) { beginEdit(); fresh = true; } }
   else if (event.key === 'Delete') { event.preventDefault(); deleteBranch(); }
 });
-studio = createStudio({ $, getEditor: () => editor, afterEdit: () => { markChanged(); update(); }, announce, showMap: () => { studio.setView('map'); update(true); reveal(); }, redraw: () => { resize(); invalidate(); } });
+studio = createStudio({ editLine: (id) => openLine(id), $, getEditor: () => editor, afterEdit: () => { markChanged(); update(); }, announce, showMap: () => { studio.setView('map'); update(true); reveal(); }, redraw: () => { resize(); invalidate(); } });
 studio.refresh();
 // Paste a list on the map: each line becomes a topic under the selected one; indentation makes sub-topics; one Undo takes it all back.
 // A list copied out of this app pastes back exactly as it was.
@@ -804,12 +805,38 @@ function keyMove(step) {
   if (!result.ok) { flash(result.error.message); return; }
   announce(`Moved ${step === 'in' ? 'under the topic above' : step === 'out' ? 'out beside its parent' : step}. Ctrl+Z undoes it.`); markChanged(); update(); reveal();
 }
+// ---- A dotted line's words and look: tap the line (or "Edit" beside it in Topic details).
+function lineAt(point) {
+  const world = viewportToWorld(point, view), nodes = editor.layout.nodesById;
+  return editor.crossLinks.find((l) => nodes[l.from] && nodes[l.to] && nearRoute(routeLink(nodes, l.from, l.to), world.x, world.y, 10 / view.scale));
+}
+let lineId = null;
+function openLine(id) {
+  const l = editor.crossLinks.find((x) => x.id === id); if (!l || editor.editing) return;
+  lineId = id; const name = (n) => editor.measurement(n)?.label ?? '';
+  $('line-ends').textContent = `${name(l.from)} and ${name(l.to)}`;
+  $('line-text').value = l.label && l.label !== l.type ? l.label : '';
+  $('line-dash').value = l.style?.dash ?? 0; $('line-weight').value = l.style?.weight ?? 0; $('line-color').value = l.style?.color ?? 0;
+  $('line-all').checked = !!l.style?.all; $('line-all').parentElement.hidden = l.type !== 'related';
+  $('line-say').textContent = ''; $('line-dialog').showModal();
+}
+$('line-form').onsubmit = (event) => {
+  event.preventDefault();
+  const look = { text: $('line-text').value, dash: +$('line-dash').value, weight: +$('line-weight').value, color: +$('line-color').value };
+  const result = editor.setLine(lineId, look, $('line-all').checked);
+  if (!result.ok) { $('line-say').textContent = result.error.message; return; }
+  $('line-dialog').close(); markChanged(); update(); announce('Line changed. Ctrl+Z undoes it.');
+};
+$('line-cancel').onclick = () => $('line-dialog').close();
+$('line-remove').onclick = () => { const result = editor.removeLink(lineId); $('line-dialog').close(); if (!result.ok) { flash(result.error.message); return; } markChanged(); update(); announce('Line removed. Ctrl+Z brings it back.'); };
 function release(event, cancel = false) {
   if (!pointers.has(event.pointerId)) return;
   if (gesture?.drag) endDrag(!cancel);
   if (gesture?.timer) { clearTimeout(gesture.timer); gesture.timer = 0; }
   if (!cancel && pointers.size === 1 && gesture && !gesture.pinch && !gesture.moved) {
-    editor.select(hitTest(editor.layout, local(event), view)); update();
+    const onTopic = hitTest(editor.layout, local(event), view), line = !onTopic && lineAt(local(event));
+    if (line) { openLine(line.id); pointers.delete(event.pointerId); if (!pointers.size) gesture = null; return; }
+    editor.select(onTopic); update();
     const selected = editor.document.document.nodes.find((n) => n.id === editor.selectedId);
     announce(selected ? `Selected ${selected.label}` : 'Selection cleared.');
   }
@@ -819,7 +846,7 @@ canvas.onpointerup = (event) => release(event);
 canvas.onpointercancel = (event) => release(event, true);
 canvas.onlostpointercapture = (event) => release(event, true);
 canvas.ondblclick = (event) => {
-  if (editor.editing) return;
+  if (editor.editing || $('line-dialog').open) return;
   const hit = hitTest(editor.layout, local(event), view);
   if (hit) { editor.select(hit); update(); beginEdit(); return; }
   // Double-click on empty space: a new topic beside the last one made (same parent); with none yet, a child of the center.

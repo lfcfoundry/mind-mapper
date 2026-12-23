@@ -304,3 +304,11 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 #ex-copy:hover:enabled { background: var(--accent); }
 #export-say { min-height: 1.4em; font-size: 13px; }
 #undo-note.move { top: 8px; bottom: auto; } /* a move note sits at the top, away from the topic that just landed */
+#line-dialog { width: min(380px, calc(100vw - 24px)); }
+#line-form label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+#line-form input:not([type=checkbox]), #line-form select { flex: 0 1 60%; min-width: 0; min-height: 40px; font: inherit; }
+#line-form label.line-check { justify-content: flex-start; min-height: 36px; }
+#line-form label[hidden] { display: none; }
+.line-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+#line-ok { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
+#line-ok:hover:enabled { background: var(--accent); }

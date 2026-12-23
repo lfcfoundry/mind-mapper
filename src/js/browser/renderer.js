@@ -1,3 +1,4 @@
+import { routeLink, halfway, trace } from './route.js';
 import { FONT, LINE_HEIGHT } from './measurement.js';
 import { VISUAL_TOKENS } from './visual-tokens.js';
 import { viewportToWorld } from './viewport.js';
@@ -24,54 +25,43 @@ export function branchIndexesStepper(edges, due) { return branchIndexesSteps(edg
 // The dash pattern differs per type, and the word is always drawn, so color is never the only cue.
 const DASH = { supports: [8, 4], contradicts: [2, 4], causes: [12, 4, 2, 4], related: [5, 5] };
 const WORD = { supports: 'supports', contradicts: 'contradicts', causes: 'causes', related: 'related' };
-// Where the line from a topic's center toward (tx, ty) leaves its box; the answer goes into EDGE (no object per link: maps can hold thousands of links).
-const EDGE = [0, 0];
-function edgePoint(node, tx, ty) {
-  const cx = node.x + node.width / 2, cy = node.y + node.height / 2, dx = tx - cx, dy = ty - cy;
-  if (dx === 0 && dy === 0) { EDGE[0] = cx; EDGE[1] = cy; return; }
-  const k = Math.min(dx === 0 ? Infinity : (node.width / 2) / Math.abs(dx), dy === 0 ? Infinity : (node.height / 2) / Math.abs(dy));
-  EDGE[0] = cx + dx * k; EDGE[1] = cy + dy * k;
-}
 // A generator so thousands of typed links can be collected and stroked over several tasks (pauses when sliceDue() says so).
-function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sliceDue) {
+function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sliceDue, picks) {
   const links = editor.crossLinks; if (!links.length) return;
   const nodes = editor.layout.nodesById, k = 1 / view.scale, words = view.scale >= .35;
   context.save(); context.lineWidth = 1.5 * k; context.strokeStyle = tokens.ink; context.fillStyle = tokens.ink;
   context.font = `${11 * k}px system-ui, sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle';
-  const groups = { supports: [], contradicts: [], causes: [], related: [] }, heads = [], plates = [];
+  const groups = new Map(), heads = [], plates = []; // one stroke per look: thousands of links stay cheap
   let linkCount = 0;
   for (const l of links) {
-    if ((++linkCount & 1023) === 0 && sliceDue()) yield;
+    if ((++linkCount & 255) === 0 && sliceDue()) yield;
     if (focusId && l.from !== focusId && l.to !== focusId) continue; // Focus mode: only links of the chosen topic are drawn
     const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
-    if (Math.max(a.x + a.width, b.x + b.width) < top.x || Math.min(a.x, b.x) > bottom.x || Math.max(a.y + a.height, b.y + b.height) < top.y || Math.min(a.y, b.y) > bottom.y) continue;
-    const cax = a.x + a.width / 2, cay = a.y + a.height / 2, cbx = b.x + b.width / 2, cby = b.y + b.height / 2;
-    edgePoint(a, cbx, cby); let x0 = EDGE[0], y0 = EDGE[1]; edgePoint(b, cax, cay); let x1 = EDGE[0], y1 = EDGE[1];
-    const stacked = Math.abs(cax - cbx) < Math.max(a.width, b.width) / 2 && Math.abs(cay - cby) > a.height + b.height; // one well above the other: a straight line would hide behind the topics between
-    if (stacked) { x0 = a.x + a.width; y0 = cay; x1 = b.x + b.width; y1 = cby; }
-    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, ex = x1 - x0, ey = y1 - y0, len = Math.sqrt(ex * ex + ey * ey) || 1, bend = Math.min(60, len * .25);
-    const qx = stacked ? Math.max(x0, x1) + 70 : mx - ey / len * bend, qy = stacked ? (y0 + y1) / 2 : my + ex / len * bend;
-    groups[l.type].push(x0, y0, qx, qy, x1, y1);
-    if (l.directed && words) heads.push(x1, y1, Math.atan2(y1 - qy, x1 - qx));
-    if (words) plates.push(l, .25 * x0 + .5 * qx + .25 * x1, .25 * y0 + .5 * qy + .25 * y1);
+    if (Math.max(a.x + a.width, b.x + b.width) + 200 < top.x || Math.min(a.x, b.x) - 200 > bottom.x || Math.max(a.y + a.height, b.y + b.height) + 120 < top.y || Math.min(a.y, b.y) - 120 > bottom.y) continue;
+    const path = routeLink(nodes, l.from, l.to), dash = l.style?.dash ?? 0, weight = l.style?.weight ?? 0, color = (l.style?.color && picks?.[l.style.color - 1]) || tokens.ink;
+    const look = `${l.type} ${dash} ${weight} ${color}`; let g = groups.get(look); if (!g) groups.set(look, g = { type: l.type, dash, weight, color, paths: [] });
+    g.paths.push(path);
+    const [px, py] = path[path.length - 2], [x1, y1] = path[path.length - 1];
+    if (l.directed && words) heads.push(x1, y1, Math.atan2(y1 - py, x1 - px), color);
+    const word = linkWords(l); if (words && word) plates.push(word, ...halfway(path), color);
   }
-  for (const type of Object.keys(groups)) { // one stroke per type: thousands of links stay cheap
-    const g = groups[type]; if (!g.length) continue;
-    context.setLineDash(words ? DASH[type].map((d) => d * k) : []); context.beginPath(); // overview: plain thin curves; patterns, arrows and words return when you zoom in
-    for (let i = 0; i < g.length; i += 6) {
-      context.moveTo(g[i], g[i + 1]); context.quadraticCurveTo(g[i + 2], g[i + 3], g[i + 4], g[i + 5]);
-      if ((i / 6 + 1) % 1024 === 0 && sliceDue()) { context.stroke(); yield; context.beginPath(); }
-    }
+  for (const g of groups.values()) {
+    context.strokeStyle = g.color; context.lineWidth = (g.weight ? 3 : 1.5) * k;
+    context.setLineDash(!words || g.dash === 2 ? [] : (g.dash === 1 ? [1.5, 4] : DASH[g.type]).map((d) => d * k * (g.weight ? 1.6 : 1))); // overview: plain thin lines; patterns, arrows and words return when you zoom in
+    context.beginPath(); let n = 0;
+    for (const path of g.paths) { trace(context, path); if ((++n & 255) === 0 && sliceDue()) { context.stroke(); yield; context.beginPath(); } }
     context.stroke();
   }
   context.setLineDash([]);
-  if (heads.length) { const r = 9 * k; context.beginPath(); for (let i = 0; i < heads.length; i += 3) { const x = heads[i], y = heads[i + 1], ang = heads[i + 2]; context.moveTo(x, y); context.lineTo(x - r * Math.cos(ang - .4), y - r * Math.sin(ang - .4)); context.lineTo(x - r * Math.cos(ang + .4), y - r * Math.sin(ang + .4)); context.closePath(); } context.fill(); }
-  for (let i = 0; i < plates.length; i += 3) {
-    const l = plates[i], lx = plates[i + 1], ly = plates[i + 2], word = l.label && l.label !== l.type ? `${WORD[l.type]}: ${l.label}` : WORD[l.type], w = context.measureText(word).width + 8 * k;
-    context.fillStyle = tokens.canvas; context.fillRect(lx - w / 2, ly - 8 * k, w, 16 * k); context.fillStyle = tokens.ink; context.fillText(word, lx, ly);
+  const r = 9 * k; for (let i = 0; i < heads.length; i += 4) { const x = heads[i], y = heads[i + 1], ang = heads[i + 2]; context.fillStyle = heads[i + 3]; context.beginPath(); context.moveTo(x, y); context.lineTo(x - r * Math.cos(ang - .4), y - r * Math.sin(ang - .4)); context.lineTo(x - r * Math.cos(ang + .4), y - r * Math.sin(ang + .4)); context.closePath(); context.fill(); }
+  for (let i = 0; i < plates.length; i += 4) {
+    const word = plates[i], lx = plates[i + 1], ly = plates[i + 2], w = context.measureText(word).width + 8 * k;
+    context.fillStyle = tokens.canvas; context.fillRect(lx - w / 2, ly - 8 * k, w, 16 * k); context.fillStyle = plates[i + 3]; context.fillText(word, lx, ly);
   }
   context.restore();
 }
+// The words on a line: your own if you typed some; a plain dotted line has none.
+function linkWords(l) { const own = l.label && l.label !== l.type; return l.type === 'related' ? (own ? l.label : '') : own ? `${WORD[l.type]}: ${l.label}` : WORD[l.type]; }
 const TAG = { claim: 'CLAIM', question: 'QUESTION', source: 'SOURCE' };
 export function renderMap(context, editor, view, size, palette = VISUAL_TOKENS, options = {}) {
   renderMapSteps(context, editor, view, size, palette, options, () => false).next(); // never asks to pause, so this draws everything at once
@@ -115,7 +105,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   context.globalAlpha = 1;
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
   const focus = options.focus || null; // Set of topic ids kept readable; every other topic shrinks to bars
-  yield* drawLinksSteps(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null, sliceDue);
+  yield* drawLinksSteps(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null, sliceDue, options.branchColors);
   let bars = null, batch = null; // far-out boxes: one fill per surface color and one stroke per outline color, instead of two calls per topic
   context.font = FONT; context.textBaseline = 'top';
   let nodeCount = 0;

@@ -102,7 +102,7 @@ export function createStudio(ctx) {
     } });
     const list = h('ul', { class: 'link-list', 'aria-label': 'Links of the selected topic' }, ...links.map((l) => {
       const other = l.from === id ? l.to : l.from, dir = l.from === id ? '→' : '←';
-      return h('li', {}, h('span', { text: `${LINK_WORD[l.type]} ${dir} ${labelOf(editor, other)}` }), h('button', { type: 'button', class: 'mini', text: 'Remove', 'aria-label': `Remove link ${LINK_WORD[l.type]} ${labelOf(editor, other)}`, onclick: () => { run(editor.removeLink(l.id), 'Link removed.'); renderDetails(true); } }));
+      return h('li', {}, h('span', { text: `${LINK_WORD[l.type]} ${dir} ${labelOf(editor, other)}` }), h('button', { type: 'button', class: 'mini', text: 'Words and style', onclick: () => ctx.editLine(l.id) }), h('button', { type: 'button', class: 'mini', text: 'Remove', 'aria-label': `Remove link ${LINK_WORD[l.type]} ${labelOf(editor, other)}`, onclick: () => { run(editor.removeLink(l.id), 'Link removed.'); renderDetails(true); } }));
     }));
     const nb = neighborsOf(editor, id), goto = (to, text) => h('li', {}, h('button', { type: 'button', class: 'mini', text, onclick: () => { editor.select(to); showMap(); } }));
     const around = h('div', { class: 'around' }, h('p', { class: 'muted', text: 'Around this topic' }), h('ul', { class: 'link-list', 'aria-label': 'Topics one step from the selected topic' },

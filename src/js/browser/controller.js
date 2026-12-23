@@ -252,7 +252,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     // Typed links (everything except contains) as { id, from, to, type, label, directed }, in file order.
     get crossLinks() {
       if (linkCache && linkCache.epoch === linkEpoch && linkCache.meta === metaVersion) return linkCache.list;
-      const list = current.document.relationships.map((r) => { const s = sidecar.links.get(r.id); return { id: r.id, from: r.sourceId, to: r.targetId, type: s ? s.type : (TYPED_LABEL.has(r.label) ? r.label : 'related'), label: r.label, directed: r.direction === 'directed' }; });
+      const list = current.document.relationships.map((r) => { const s = sidecar.links.get(r.id); return { id: r.id, from: r.sourceId, to: r.targetId, type: s ? s.type : (TYPED_LABEL.has(r.label) ? r.label : 'related'), label: s?.label ?? r.label, style: s?.style, directed: r.direction === 'directed' }; });
       linkCache = { epoch: linkEpoch, meta: metaVersion, list }; return list;
     },
     get studioVersion() { return generation * 100000 + metaVersion; },
@@ -274,9 +274,20 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     removeQuote(id) { if (!sidecar.quotes.some((q) => q.id === id)) return { ok: false, error: { message: 'That quote does not exist.' } }; return meta(() => { sidecar.quotes = sidecar.quotes.filter((q) => q.id !== id); }); },
     addLink(from, to, type, label) {
       if (!LINK_TYPES.includes(type) || type === 'contains') return { ok: false, error: { message: 'Link type must be related, supports, contradicts or causes.' } };
-      const id = nextEditId('link'); const before = sidecar.links.get(id); sidecar.links.set(id, { type, label: label || type, direction: type === 'related' ? 'undirected' : 'directed' });
+      const id = nextEditId('link'); const before = sidecar.links.get(id);
+      const like = type === 'related' && !label ? this.crossLinks.find((l) => l.type === 'related' && l.style?.all) : null; // "every dotted line on this map" covers new ones too
+      sidecar.links.set(id, { type, label: like?.label || label || type, direction: type === 'related' ? 'undirected' : 'directed', ...(like ? { style: { ...like.style } } : {}) });
       const result = track(accept(history.execute({ type: 'relationship.add', id, sourceId: from, targetId: to, direction: type === 'related' ? 'undirected' : 'directed', label: label || type }), false));
       if (!result.ok) { sidecar.links.delete(id); return result; } return { ...result, id };
+    },
+    // The words on a line and its look. everywhere: every dotted (related) line on the map, and the ones added later.
+    setLine(id, { text = '', dash = 0, weight = 0, color = 0 }, everywhere = false) {
+      const list = this.crossLinks, one = list.find((l) => l.id === id);
+      if (!one) return { ok: false, error: { message: 'That line does not exist.' } };
+      const targets = everywhere && one.type === 'related' ? list.filter((l) => l.type === 'related') : [one], words = text.trim().slice(0, 60);
+      const same = (a, b) => a.directed === b.directed && ((a.from === b.from && a.to === b.to) || (!a.directed && a.from === b.to && a.to === b.from));
+      for (const t of targets) if (list.some((o) => o.id !== t.id && same(o, t) && (targets.includes(o) || (o.label ?? o.type).toLowerCase() === (words || t.type).toLowerCase()))) return { ok: false, error: { message: 'Those two topics already have a line with these words.' } };
+      return meta(() => { for (const t of targets) { const cur = sidecar.links.get(t.id) ?? { type: t.type, direction: t.directed ? 'directed' : 'undirected' }; sidecar.links.set(t.id, { ...cur, label: words || t.type, style: { dash, weight, color, all: everywhere ? 1 : 0 } }); } });
     },
     removeLink(id) { const result = track(accept(history.execute({ type: 'relationship.remove', relationshipId: id }), false)); return result; },
     navigate(key) {

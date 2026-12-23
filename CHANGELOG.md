@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.0 (2026.12.23)
+- Better: dotted lines go around topics instead of through or under them.
+- Changed: a plain dotted line no longer says "related".
+- New: tap a line to give it words, a style, thickness and color, for one line or every dotted line on the map.
+
 ## 0.31.0 (2026.12.23)
 - Better: drop a topic anywhere on another to move it there, then keep it or switch to a dotted line with one tap.
 - Better: a dotted line between topics stacked one above the other loops out to the side, so you can see it.

@@ -117,7 +117,7 @@ function* canvasGenerator(view, shouldYield, asBlobs) {
   }
   for (const r of view.relationships) { // 5. typed links: arrows with their words
     const l = view.link(r.id), type = l?.type ?? (TYPE_WORD[r.label] ? r.label : 'related'), label = l ? l.label : r.label, direction = l ? l.direction : r.direction;
-    const word = TYPE_WORD[type] ?? type, extra = { label: label && label !== type ? `${word}: ${label}` : word };
+    const word = TYPE_WORD[type] ?? type, own = label && label !== type, extra = type === 'related' ? (own ? { label } : {}) : { label: own ? `${word}: ${label}` : word }; // a plain dotted line carries no word
     if (direction === 'undirected') extra.toEnd = 'none';
     edgeTo(r.id, r.sourceId, r.targetId, false, extra);
     if (shouldYield()) yield;

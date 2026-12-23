@@ -15,6 +15,9 @@ const QUOTE_FIELDS = ["id", "sourceId", "text", "where"];
 const ITEM_FIELDS = ["id", "kind", "text", "note", "status"];
 const LINK_FIELDS = ["id", "from", "to", "type", "order", "label", "direction"];
 const NOTE_MAX = 10_000, STATUS_MAX = 64;
+// How a dotted line looks travels at the end of its id, the one place every earlier version accepts, ignores and writes back unchanged.
+const LINE = /~line:([0-2]),([01]),([0-4]),([01])$/;
+const lineSuffix = (s) => (s && (s.dash || s.weight || s.color || s.all) ? `~line:${s.dash},${s.weight},${s.color},${s.all}` : "");
 
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const cpLength = (s) => { let n = 0; for (const _c of s) n += 1; return n; };
@@ -91,12 +94,13 @@ function* projectSteps(model, due) {
     nodes.push({ id: it.id, parentId: it.id === d.rootId ? null : (parent.get(it.id) ?? null), order: it.id === d.rootId ? 0 : (order.get(it.id) ?? 0), label: it.text });
     if (tick(k)) yield;
   }
-  const relationships = [];
+  const relationships = [], linkIds = new Set(d.links.map((l) => l.id));
   for (let k = 0; k < d.links.length; k += 1) {
     const lk = d.links[k];
     if (lk.type !== "contains") {
-      side.links.set(lk.id, { type: lk.type, label: lk.label, direction: lk.direction });
-      relationships.push({ id: lk.id, sourceId: lk.from, targetId: lk.to, direction: lk.direction ?? "directed", label: lk.label ?? lk.type });
+      const look = LINE.exec(lk.id), bare = look && !linkIds.has(lk.id.slice(0, look.index)), id = bare ? lk.id.slice(0, look.index) : lk.id;
+      side.links.set(id, { type: lk.type, label: lk.label, direction: lk.direction, ...(bare ? { style: { dash: +look[1], weight: +look[2], color: +look[3], all: +look[4] } } : {}) });
+      relationships.push({ id, sourceId: lk.from, targetId: lk.to, direction: lk.direction ?? "directed", label: lk.label ?? lk.type });
     }
     if (tick(k)) yield;
   }
@@ -138,7 +142,7 @@ export function fold(v1, sidecar) {
     links.push({ id, from: n.parentId, to: n.id, type: "contains", order: n.order });
   }
   for (const r of d.relationships) {
-    const s = sidecar.links.get(r.id); const lk = { id: r.id, from: r.sourceId, to: r.targetId, type: s ? s.type : (TYPED_WORDS.includes(r.label) ? r.label : "related") };
+    const s = sidecar.links.get(r.id); const lk = { id: r.id + lineSuffix(s?.style), from: r.sourceId, to: r.targetId, type: s ? s.type : (TYPED_WORDS.includes(r.label) ? r.label : "related") };
     const label = s ? s.label : r.label; if (label !== undefined) lk.label = label;
     const direction = s ? s.direction : r.direction; if (direction !== undefined) lk.direction = direction;
     links.push(lk);
