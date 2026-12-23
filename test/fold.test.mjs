@@ -36,3 +36,31 @@ test('deleting a folded branch drops the fold; Undo brings the branch back visib
 test('moving a topic onto a folded topic opens it', () => {
   const e = make(); e.toggleFold('a'); assert.ok(e.moveTopic('b', 'a', 0).ok); assert.equal(e.isFolded('a'), false); assert.ok(e.layout.nodesById.b);
 });
+
+test('a hand-placed topic stays put, carries its branch, and Undo and Redo reverse it', () => {
+  const editor = make(), id = editor.document.document.nodes.find((n) => n.parentId === editor.rootId).id;
+  for (const layout of ['left-to-right', 'thread', 'both', 'columns', 'timeline', 'radial']) {
+    editor.setLayout(layout);
+    const auto = { ...editor.layout.nodesById[id] };
+    editor.place(id, 500, 300);
+    const at = () => editor.layout.nodesById[id];
+    assert.deepEqual([Math.round(at().x), Math.round(at().y)], [500, 300], layout);
+    assert.equal(Object.keys(editor.layout.nodesById).length, editor.document.document.nodes.length);
+    assert.equal(editor.layout.structuralEdges.length, editor.document.document.nodes.length - 1);
+    editor.undo(); assert.deepEqual([at().x, at().y], [auto.x, auto.y]);
+    editor.redo(); assert.equal(Math.round(at().x), 500);
+    editor.unplace(id); assert.equal(at().x, auto.x);
+  }
+});
+
+test('placed spots are saved in the map file and come back on open', () => {
+  const editor = make(), node = editor.document.document.nodes.find((n) => n.parentId === editor.rootId);
+  editor.setLayout('thread'); editor.place(node.id, 420, -90);
+  const text = JSON.stringify(editor.model), reread = parseAnyMap(text);
+  assert.ok(reread.ok); assert.match(text, /~spot:/);
+  let n = 0;
+  const again = createEditor(reread.document, (t) => t.length * 7, () => 'f' + ++n, { trustCandidate: true }, reread.sidecar);
+  again.setLayout('thread');
+  assert.deepEqual([again.layout.nodesById[node.id].x, again.layout.nodesById[node.id].y], [420, -90]);
+  again.unplace(); assert.doesNotMatch(JSON.stringify(again.model), /~spot:/);
+});

@@ -94,8 +94,13 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
     if (colors) { context.beginPath(); context.strokeStyle = colorFor(edge.childId); context.lineWidth = 1.75 / view.scale; context.lineCap = 'round'; }
     const a = edge.from, b = edge.to, dx = b.x - a.x, dy = b.y - a.y;
     context.moveTo(a.x, a.y);
-    if (editor.layout.direction === 'thread') { // straight down a thread; a rounded elbow where it steps right
-      if (dx > 1) { context.lineTo(a.x, b.y - 12); context.quadraticCurveTo(a.x, b.y, b.x, b.y); } else context.lineTo(b.x, b.y);
+    const route = edge.route ?? (editor.layout.direction === 'thread' ? 'thread' : null);
+    if (route === 'thread') { // straight along a thread; a rounded elbow where it steps right
+      if (dx > 1) { const r = Math.min(12, Math.abs(dy)) * Math.sign(dy); context.lineTo(a.x, b.y - r); context.quadraticCurveTo(a.x, b.y, b.x, b.y); } else context.lineTo(b.x, b.y);
+    } else if (route === 'bus') { // columns: down, across, down
+      const y = a.y + 26; context.lineTo(a.x, y); context.lineTo(b.x, y); context.lineTo(b.x, b.y);
+    } else if (route === 'spine') { // timeline: along the line, then up or down to the branch
+      context.lineTo(b.x, a.y); context.lineTo(b.x, b.y);
     } else
     // Gentle S-curves for axis-aligned layouts; straight spokes stay straight in the radial layout.
     if (editor.layoutMode !== 'radial' && Math.abs(dx) > 1 && Math.abs(dy) > 1) {
@@ -119,7 +124,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   for (const node of Object.values(editor.layout.nodesById)) {
     if ((++nodeCount & 1023) === 0 && sliceDue()) { flushBatch(); yield; }
     if (node.x + node.width < top.x || node.y + node.height < top.y || node.x > bottom.x || node.y > bottom.y) continue;
-    const selected = node.id === editor.selectedId, editing = node.id === editor.editing?.id, greek = view.scale < .2 || (focus !== null && !focus.has(node.id));
+    const selected = node.id === editor.selectedId, editing = node.id === editor.editing?.id, greek = (view.scale < .2 && !options.full) || (focus !== null && !focus.has(node.id));
     if (greek && !bars) bars = new Path2D();
     const progress = options.enter && options.enter.get(node.id);
     if (progress !== undefined) { context.save(); const cx = node.x + node.width / 2, cy = node.y + node.height / 2, k = .9 + .1 * progress; context.globalAlpha = progress; context.translate(cx, cy); context.scale(k, k); context.translate(-cx, -cy); }

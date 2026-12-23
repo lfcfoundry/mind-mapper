@@ -1,6 +1,6 @@
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
-import { FONT, measureLabel } from './browser/measurement.js';
+import { FONT, LINE_HEIGHT, measureLabel } from './browser/measurement.js';
 import { jsonCanvasSteps, viewFromEditor, canvasFileNameFor } from './export/json-canvas.js';
 import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, readAutosaveAny, persistAutosave, persistAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
 import { openBigStore } from './browser/big-store.js';
@@ -11,7 +11,8 @@ import { renderMap, renderMapSteps, branchIndexes, branchIndexesStepper } from '
 import { workerDrawSupported, startWorkerDraw } from './browser/worker-draw.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
 import { glideLayout, layoutMoved, ease, easeInOut, GLIDE_MS, GLIDE_MAX_TOPICS } from './browser/glide.js';
-import { parseOutline } from './browser/paste-list.js';
+import { parseOutline, shiftLines } from './browser/paste-list.js';
+import { toOutline, branchModel, toColumns, toSvg } from './export/exports.js';
 import { dropTarget, keyboardMove } from './browser/drag.js';
 import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
@@ -159,6 +160,80 @@ $('save').onclick = () => {
   const name = fileNameFor(editor.document.document.title); download(name, out.text, 'application/json'); dirty = false; $('save-note').textContent = 'Saved as ' + name; announce(`Saved ${name}.`);
 };
 let exporting = false;
+// ---- Export: the map, or one branch, as a list, a picture, a map file or an LFCP table.
+const exportDialog = $('export-dialog');
+const branchId = () => ($('export-part').value === 'branch' ? editor.selectedId : editor.rootId);
+const baseName = () => fileNameFor(editor.measurement(branchId())?.label ?? editor.document.document.title).replace(/\.mindmap\.json$/, '');
+const say = (message) => { $('export-say').textContent = message; announce(message); };
+async function hand(name, data, type) { // phones get the share sheet; elsewhere, or if it is refused, a download
+  const file = new File([data], name, { type });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); say(`Shared ${name}.`); return; } catch (e) { if (e.name === 'AbortError') { say('Sharing cancelled.'); return; } }
+  }
+  download(name, [data], type); say(`Saved ${name} to your downloads.`);
+}
+$('export-open').onclick = () => {
+  if (editor.editing) return;
+  const sel = editor.selectedId && editor.selectedId !== editor.rootId ? editor.measurement(editor.selectedId).label : null;
+  const part = $('export-part'); part.options[1].disabled = !sel; part.options[1].textContent = sel ? `Only “${sel.slice(0, 40)}” and below` : 'One branch (select a topic first)'; part.value = 'all';
+  $('export-say').textContent = ''; exportDialog.showModal();
+};
+$('export-close').onclick = () => exportDialog.close();
+const outline = () => toOutline(editor.document.document.nodes, branchId());
+$('ex-copy').onclick = async () => {
+  const text = outline(); copied = unix(text); try { localStorage.setItem(COPIED_KEY, copied); } catch { /* this visit only */ }
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    const box = document.createElement('textarea'); box.value = text; exportDialog.append(box); box.select(); ok = document.execCommand('copy'); box.remove();
+  }
+  say(ok ? `Copied ${text.split('\n').length - 1} lines. Paste them anywhere.` : 'This browser blocked copying. Use Text file instead.');
+};
+$('ex-text').onclick = () => { const text = outline(); copied = unix(text); try { localStorage.setItem(COPIED_KEY, copied); } catch { /* this visit only */ } hand(`${baseName()}.txt`, text, 'text/plain'); };
+$('ex-json').onclick = () => { const out = toFileText(branchModel(editor.model, branchId())); if (!out.ok) { say(out.message); return; } hand(`${baseName()}.mindmap.json`, out.text, 'application/json'); };
+function pictureParts() { // the chosen part as a layout of its own, with the colors the screen uses
+  const all = editor.layout, from = branchId();
+  let layout = all;
+  if (from !== editor.rootId) {
+    const ids = new Set([from]);
+    for (const e of all.structuralEdges) if (ids.has(e.parentId)) ids.add(e.childId);
+    const nodesById = Object.fromEntries([...ids].filter((id) => all.nodesById[id]).map((id) => [id, all.nodesById[id]]));
+    const boxes = Object.values(nodesById), x = Math.min(...boxes.map((n) => n.x)) - 24, y = Math.min(...boxes.map((n) => n.y)) - 24;
+    layout = { ...all, nodesById, structuralEdges: all.structuralEdges.filter((e) => ids.has(e.childId) && ids.has(e.parentId)), bounds: { x, y, width: Math.max(...boxes.map((n) => n.x + n.width)) + 24 - x, height: Math.max(...boxes.map((n) => n.y + n.height)) + 24 - y } };
+  }
+  const branch = branchIndexes(all.structuralEdges), colors = BRANCH_COLORS[theme];
+  return { layout, links: editor.crossLinks, color: (id) => (branch.has(id) ? colors[branch.get(id) % colors.length] : null) };
+}
+$('ex-svg').onclick = () => {
+  const p = pictureParts();
+  hand(`${baseName()}.svg`, toSvg({ ...p, radial: editor.layoutMode === 'radial', lines: (id) => editor.measurement(id).lines, lineHeight: LINE_HEIGHT }, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS), 'image/svg+xml');
+};
+$('ex-png').onclick = () => {
+  const p = pictureParts(), b = p.layout.bounds, phone = matchMedia('(pointer: coarse)').matches;
+  const scale = Math.min(2, 16000 / b.width, 16000 / b.height, Math.sqrt((phone ? 16e6 : 60e6) / (b.width * b.height)));
+  const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.floor(b.width * scale)); canvas.height = Math.max(1, Math.floor(b.height * scale));
+  const whole = { layout: p.layout, layoutMode: editor.layoutMode, selectedId: null, editing: null, crossLinks: p.links.filter((l) => p.layout.nodesById[l.from] && p.layout.nodesById[l.to]), kindOf: (id) => editor.kindOf(id), measurement: (id) => editor.measurement(id) };
+  const options = { full: true }; if (BRANCH_COLORS[theme]) options.branchColors = BRANCH_COLORS[theme];
+  renderMap(canvas.getContext('2d'), whole, { scale, x: -b.x * scale, y: -b.y * scale }, { width: canvas.width, height: canvas.height, dpr: 1 }, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, options);
+  canvas.toBlob((blob) => { if (!blob) { say('This map is too big for one PNG here. Use SVG.'); return; } hand(`${baseName()}.png`, blob, 'image/png').then(() => { if (scale < .6) say('Saved. This map is big, so the words are small in the PNG; SVG stays sharp.'); }); }, 'image/png');
+};
+let lfcLoading = null;
+function loadLfcPack() { // the packer travels inside this file, packed; it is opened the first time it is needed
+  lfcLoading ??= (async () => {
+    const bytes = Uint8Array.from(atob($('lfc-pack').textContent.trim()), (c) => c.charCodeAt(0));
+    const source = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    const script = document.createElement('script'); script.textContent = source; document.head.append(script); script.remove();
+    await window.LfcPack.init(); return window.LfcPack;
+  })().catch((e) => { lfcLoading = null; throw e; });
+  return lfcLoading;
+}
+$('ex-lfcp').onclick = async () => {
+  say('Making the LFCP file…');
+  try {
+    const cols = toColumns(editor.model, editor.document.document.nodes, branchId(), new Map(editor.placements));
+    const pack = await loadLfcPack(), bytes = await pack.tables.pack(cols, { app: { from: 'Mind Mapper', title: editor.measurement(branchId()).label } });
+    await hand(`${baseName()}.lfcp`, bytes, 'application/octet-stream');
+  } catch (e) { say('Could not make the LFCP file: ' + (e?.message ?? e)); }
+};
 $('export-canvas').onclick = async () => {
   if (exporting) return; exporting = true; const token = openToken;
   try {
@@ -209,22 +284,32 @@ function placeFoldMarks() {
   const ids = editor.foldedIds; if (!foldLayer) foldLayer = $('fold-layer');
   const key = ids.length ? `${editor.generation}|${view.x}|${view.y}|${view.scale}|${size?.width}` : ''; if (key === foldKey) return; foldKey = key;
   if (!ids.length) { foldLayer.replaceChildren(); return; }
-  const vertical = /top|bottom/.test(editor.layoutMode), reverse = editor.layoutMode === 'right-to-left' || editor.layoutMode === 'bottom-to-top', fragment = document.createDocumentFragment();
+  const vertical = /top|bottom/.test(editor.layoutMode), flipped = editor.layoutMode === 'right-to-left' || editor.layoutMode === 'bottom-to-top', both = editor.layoutMode === 'both' && editor.layout.nodesById[editor.rootId], fragment = document.createDocumentFragment();
   for (const id of ids) {
     const r = editor.layout.nodesById[id]; if (!r) continue;
     const a = worldToViewport({ x: r.x, y: r.y }, view), w = r.width * view.scale, h = r.height * view.scale;
     if (a.x > size.width + 40 || a.y > size.height + 40 || a.x + w < -40 || a.y + h < -40) continue;
     const n = editor.hiddenCount(id), b = document.createElement('button'); b.type = 'button'; b.className = 'fold-mark'; b.textContent = `+${n}`; b.dataset.nodeId = id; b.tabIndex = -1;
     const label = editor.measurement(id)?.label ?? ''; b.setAttribute('aria-label', `Show ${n} hidden ${n === 1 ? 'topic' : 'topics'} under ${label}`); b.title = `Show ${n} hidden ${n === 1 ? 'topic' : 'topics'}`;
-    const cx = vertical ? a.x + w / 2 : reverse ? a.x - 14 : a.x + w + 14, cy = vertical ? (reverse ? a.y - 14 : a.y + h + 14) : a.y + h / 2;
+    const reverse = flipped || (both && editor.layout.nodesById[id].x < both.x); const cx = vertical ? a.x + w / 2 : reverse ? a.x - 14 : a.x + w + 14, cy = vertical ? (reverse ? a.y - 14 : a.y + h + 14) : a.y + h / 2;
     b.style.left = `${Math.round(cx)}px`; b.style.top = `${Math.round(cy)}px`;
     b.onclick = (event) => { event.stopPropagation(); if (editor.editing) return; editor.toggleFold(id); announce('Branch shown.'); update(); reveal(); };
     fragment.append(b);
   }
   foldLayer.replaceChildren(fragment);
 }
+function placePins() {
+  const layer = $('pin-layer'), ids = editor.placedIds.filter((id) => editor.layout.nodesById[id] && !editor.isHidden(id));
+  while (layer.children.length > ids.length) layer.lastChild.remove();
+  while (layer.children.length < ids.length) { const dot = document.createElement('span'); dot.className = 'pin-mark'; layer.append(dot); }
+  ids.forEach((id, i) => { const n = editor.layout.nodesById[id], a = worldToViewport({ x: n.x + n.width, y: n.y }, view); layer.children[i].style.transform = `translate(${Math.round(a.x - 7)}px, ${Math.round(a.y - 7)}px)`; });
+  const count = editor.placedIds.length; $('place-bar').hidden = !count || (studio && studio.view !== 'map');
+  $('tidy-one').hidden = !editor.isPlaced(editor.selectedId); $('tidy-all').textContent = `Tidy all (${count})`;
+}
+$('tidy-one').onclick = () => { editor.unplace(editor.selectedId); announce('Tidied. Ctrl+Z undoes it.'); markChanged(); update(); };
+$('tidy-all').onclick = () => { editor.unplace(); announce('All tidied. Ctrl+Z undoes it.'); markChanged(); update(); };
 function afterDraw() {
-  placeFoldMarks(); positionEditor(); diag.markFirstDraw();
+  placePins(); placeFoldMarks(); positionEditor(); diag.markFirstDraw();
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
   $('view-hint').hidden = view.scale >= 1 || (studio && studio.view !== 'map');
 }
@@ -273,7 +358,7 @@ function draw() {
     lastLayout = editor.layout; lastEditor = editor; glide = null;
     openedBig = false;
     const options = drawOptions();
-    if (view.scale < .2 && editor.layoutMode !== 'thread' && !options.focus && !options.enter && !editor.editing && workerDrawSupported()) { // zoomed out on a big map: draw the picture in a background worker
+    if (view.scale < .2 && !['thread', 'both', 'columns', 'timeline'].includes(editor.layoutMode) && !options.focus && !options.enter && !editor.editing && workerDrawSupported()) { // zoomed out on a big map: draw the picture in a background worker
       const startedAt = performance.now(), tokens = theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS;
       const job = startWorkerDraw({
         editor, view, size, tokens, colors: options.branchColors, pixelWidth: canvas.width, pixelHeight: canvas.height,
@@ -316,7 +401,7 @@ function zoomStep(now) {
 }
 // Fit, Reset and Read selected glide the map to its new place (about a quarter second) instead of jumping; any touch, wheel or new zoom stops the glide where it is.
 let viewGlide = null;
-const clearHeight = () => { const bar = $('idea-bar'); return getComputedStyle(bar).position === 'absolute' && bar.offsetHeight ? Math.max(120, size.height - bar.offsetHeight - 16) : size.height; };
+const clearHeight = () => { const bar = $('idea-bar'); return !/moved|small/.test(bar.className) && getComputedStyle(bar).position === 'absolute' && bar.offsetHeight ? Math.max(120, size.height - bar.offsetHeight - 16) : size.height; };
 const fitAll = () => fitView(editor.layout.bounds, size.width, clearHeight());
 function glideViewTo(target, ms = 260) {
   if (calmMotion.matches || !size) { view = target; invalidate(); return; }
@@ -447,6 +532,36 @@ function addIdea(text) {
   else { const result = diag.time('edit addIdea', () => editor.addChild(text)); if (!result.ok) { flash(result.error.message); return false; } lastMade = editor.selectedId; }
   question = ''; asked = 0; markChanged(); update(); follow(); rest(); return true;
 }
+// The floating bar (computers): drag it by "Move", or hide it to a small button. The browser remembers both.
+const BAR_KEY = 'mind-mapper:bar:v1';
+let barAt = null;
+function setBar(at, small = $('idea-bar').classList.contains('small'), save = true) {
+  const bar = $('idea-bar'); barAt = at;
+  bar.classList.toggle('small', small); bar.classList.toggle('moved', !!at);
+  $('idea-min').textContent = small ? 'Add ideas' : 'Hide'; $('idea-min').setAttribute('aria-expanded', String(!small));
+  bar.style.left = bar.style.top = '';
+  if (at && getComputedStyle(bar).position === 'absolute') {
+    const host = bar.offsetParent?.getBoundingClientRect();
+    if (host) { barAt = { x: Math.max(4, Math.min(at.x, host.width - bar.offsetWidth - 4)), y: Math.max(4, Math.min(at.y, host.height - bar.offsetHeight - 4)) }; bar.style.left = `${barAt.x}px`; bar.style.top = `${barAt.y}px`; }
+  }
+  if (save) { try { localStorage.setItem(BAR_KEY, JSON.stringify({ at: barAt, small })); } catch { /* this visit only */ } }
+}
+const barSpot = () => ({ x: $('idea-bar').offsetLeft, y: $('idea-bar').offsetTop });
+$('idea-grip').onpointerdown = (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault(); const grip = $('idea-grip'), from = barSpot(), x = event.clientX, y = event.clientY; grip.setPointerCapture(event.pointerId);
+  grip.onpointermove = (e) => setBar({ x: from.x + e.clientX - x, y: from.y + e.clientY - y }, undefined, false);
+  grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; setBar(barAt); };
+};
+$('idea-grip').ondblclick = () => setBar(null);
+$('idea-grip').onkeydown = (event) => {
+  const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+  if (!step) return;
+  event.preventDefault(); const at = barSpot(); setBar({ x: at.x + step[0], y: at.y + step[1] });
+};
+$('idea-min').onclick = () => setBar(barAt, !$('idea-bar').classList.contains('small'));
+try { const saved = JSON.parse(localStorage.getItem(BAR_KEY)); if (saved) setBar(saved.at, !!saved.small, false); } catch { /* starts in its usual place */ }
+addEventListener('resize', () => { if (barAt) setBar(barAt, undefined, false); });
 $('idea-bar').onsubmit = (event) => { event.preventDefault(); const text = $('idea-input').value.trim(); if (text && addIdea(text)) $('idea-input').value = ''; $('idea-input').focus(); };
 $('idea-add').onpointerdown = $('idea-stuck').onpointerdown = $('idea-angles').onpointerdown = (event) => event.preventDefault(); // keeps the phone keyboard up
 $('idea-input').oninput = rest;
@@ -518,8 +633,19 @@ $('app').addEventListener('keydown', (event) => {
 studio = createStudio({ $, getEditor: () => editor, afterEdit: () => { markChanged(); update(); }, announce, showMap: () => { studio.setView('map'); update(true); reveal(); }, redraw: () => { resize(); invalidate(); } });
 studio.refresh();
 // Paste a list on the map: each line becomes a topic under the selected one; indentation makes sub-topics; one Undo takes it all back.
-function pasteIntoSelected(text) { // shared by Ctrl+V and the Paste a list box
-  const { items, cut } = parseOutline(text); if (!items.length) { flash('There is nothing to paste.'); return false; }
+// A list copied out of this app pastes back exactly as it was.
+const COPIED_KEY = 'mind-mapper:copied:v1';
+const unix = (s) => s.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+let copied = '';
+try { copied = localStorage.getItem(COPIED_KEY) ?? ''; } catch { /* this visit only */ }
+const readList = (text, options = {}) => parseOutline(text, options.mark === 'exact' || (!options.mark && copied && unix(text) === copied) ? { exact: true } : options);
+function pasteIntoSelected(text, options) { // shared by Ctrl+V and the Paste a list box
+  let { items, cut } = readList(text, options);
+  // On a new, unnamed map a list with one top line names the center with it.
+  if (unnamed() && items.length > 1 && items.filter((i) => i.depth === 0).length === 1) {
+    editor.select(editor.rootId); editor.beginEdit();
+    if (editor.commitEdit(items[0].label).ok) items = items.slice(1).map((i) => ({ depth: i.depth - 1, label: i.label })); else editor.cancelEdit();
+  } if (!items.length) { flash('There is nothing to paste.'); return false; }
   const id = editor.selectedId, name = editor.measurement(id)?.label ?? 'the topic', result = editor.pasteList(id, items);
   if (!result.ok) { flash(result.error.message); return false; }
   markChanged(); if (editor.document.document.nodes.length <= 60) view = fitView(editor.layout.bounds, size.width, size.height); update(); reveal();
@@ -532,9 +658,20 @@ document.addEventListener('paste', (event) => { // Ctrl+V on the map or outline 
   event.preventDefault(); pasteIntoSelected(text);
 });
 const pasteDialog = $('paste-dialog');
-$('paste-list').onclick = () => { if (editor.editing) return; $('more-menu')?.removeAttribute('open'); $('paste-parent').textContent = `“${(editor.measurement(editor.selectedId)?.label ?? 'the selected topic').slice(0, 60)}”`; $('paste-text').value = ''; pasteDialog.showModal(); $('paste-text').focus(); };
+const pasteMark = () => ({ mark: $('paste-mark').value === 'other' ? $('paste-other').value : $('paste-mark').value });
+function previewPaste() {
+  const { items, cut } = readList($('paste-text').value, pasteMark()), box = $('paste-preview'), head = document.createElement('p');
+  head.textContent = items.length ? `${items.length} ${items.length === 1 ? 'topic' : 'topics'}${cut ? ' (the rest is left out)' : ''}` : 'Your topics show up here as you type or paste.';
+  box.replaceChildren(head, ...items.map((item) => { const row = document.createElement('div'); row.textContent = item.label; row.style.marginLeft = `${Math.min(item.depth, 8) * 18}px`; return row; }));
+}
+function shiftPaste(by) { const box = $('paste-text'), next = shiftLines(box.value, box.selectionStart, box.selectionEnd, by); box.value = next.text; box.focus(); box.setSelectionRange(next.start, next.end); previewPaste(); }
+$('paste-text').oninput = previewPaste; $('paste-other').oninput = previewPaste;
+$('paste-mark').onchange = () => { $('paste-other').hidden = $('paste-mark').value !== 'other'; previewPaste(); };
+$('paste-in').onclick = () => shiftPaste(1); $('paste-out').onclick = () => shiftPaste(-1);
+$('paste-text').onkeydown = (event) => { if ((event.ctrlKey || event.metaKey) && (event.key === ']' || event.key === '[')) { event.preventDefault(); shiftPaste(event.key === ']' ? 1 : -1); } };
+$('paste-list').onclick = () => { if (editor.editing) return; $('more-menu')?.removeAttribute('open'); $('paste-parent').textContent = `“${(editor.measurement(editor.selectedId)?.label ?? 'the selected topic').slice(0, 60)}”`; $('paste-text').value = ''; previewPaste(); pasteDialog.showModal(); $('paste-text').focus(); };
 $('paste-cancel').onclick = () => pasteDialog.close();
-$('paste-form').onsubmit = (event) => { event.preventDefault(); if (pasteIntoSelected($('paste-text').value)) { pasteDialog.close(); canvas.focus({ preventScroll: true }); } }; // focus the map so Ctrl+Z works at once
+$('paste-form').onsubmit = (event) => { event.preventDefault(); if (pasteIntoSelected($('paste-text').value, pasteMark())) { pasteDialog.close(); canvas.focus({ preventScroll: true }); } }; // focus the map so Ctrl+Z works at once
 const pointers = new Map(); let gesture = null;
 function local(event) { return screenToViewport({ x: event.clientX, y: event.clientY }, canvas.getBoundingClientRect()); }
 function pair() { const points = Array.from(pointers.values()); return { center: { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }, distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) }; }
@@ -573,7 +710,8 @@ function dragParts() {
   return { ghost: dragLayer.children[0], mark: dragLayer.children[1] };
 }
 function startDrag(g, point) {
-  g.drag = { id: g.cand, target: null }; g.moved = true; editor.select(g.cand); update();
+  const box = editor.layout.nodesById[g.cand], held = viewportToWorld(g.start, view);
+  g.drag = { id: g.cand, target: null, free: null, grab: { x: held.x - box.x, y: held.y - box.y } }; g.moved = true; editor.select(g.cand); update();
   const node = editor.document.document.nodes.find((n) => n.id === g.cand), { ghost } = dragParts();
   ghost.textContent = [...node.label].length > 40 ? [...node.label].slice(0, 40).join('') + '…' : node.label; dragLayer.hidden = false; ghost.hidden = false;
   announce(`Picked up ${node.label}. Move it over a topic, then let go. Escape cancels.`); moveDrag(point);
@@ -587,12 +725,22 @@ function edgeScroll() {
   view = pan(view, dx, dy); invalidate(); moveDrag(p, true); d.raf = requestAnimationFrame(edgeScroll);
 }
 function moveDrag(point, fromScroll) {
-  const { ghost, mark } = dragParts(), d = gesture.drag, vertical = /top|bottom/.test(editor.layoutMode);
+  const { ghost, mark } = dragParts(), d = gesture.drag, vertical = (hit) => /top|bottom/.test(editor.layoutMode) || (/columns|timeline/.test(editor.layoutMode) && hit.parentId === editor.rootId);
   d.point = point; if (!fromScroll && !d.raf) d.raf = requestAnimationFrame(edgeScroll);
   ghost.style.transform = `translate(${Math.round(point.x + 18)}px, ${Math.round(point.y + 26)}px)`;
   const t = dropTarget(editor.layout, editor.document.document.nodes, d.id, viewportToWorld(point, view), vertical); d.target = t && !t.noop ? t : null;
-  mark.className = 'drop-mark'; mark.hidden = !t;
-  if (!t) return;
+  mark.className = 'drop-mark'; mark.hidden = false; d.free = null;
+  const nodes = editor.document.document.nodes, say = $('place-say'); say.hidden = false;
+  say.style.transform = `translate(${Math.round(Math.max(8, Math.min(point.x - 60, size.width - 210)))}px, ${Math.round(Math.max(8, point.y - 74))}px)`;
+  if (!t) {
+    const w = viewportToWorld(point, view), box = editor.layout.nodesById[d.id]; d.free = { x: w.x - d.grab.x, y: w.y - d.grab.y };
+    const a = worldToViewport(d.free, view); mark.classList.add('free'); ghost.hidden = true; say.textContent = 'Let go to place it here';
+    Object.assign(mark.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${box.width * view.scale}px`, height: `${box.height * view.scale}px` });
+    mark.textContent = ghost.textContent; return;
+  }
+  mark.textContent = ''; ghost.hidden = false;
+  const name = nodes.find((n) => n.id === (t.kind === 'child' ? t.parentId : t.targetId))?.label ?? '';
+  say.textContent = t.noop ? 'Stays where it was' : t.kind === 'child' ? `Join under “${name.slice(0, 24)}”` : `Join ${t.kind} “${name.slice(0, 24)}”`;
   if (t.kind === 'child') {
     const a = worldToViewport({ x: t.rect.x, y: t.rect.y }, view); mark.classList.add('inside');
     Object.assign(mark.style, { left: `${a.x - 5}px`, top: `${a.y - 5}px`, width: `${t.rect.width * view.scale + 10}px`, height: `${t.rect.height * view.scale + 10}px` });
@@ -606,6 +754,8 @@ function moveDrag(point, fromScroll) {
 function endDrag(drop) {
   const d = gesture?.drag; if (!d) return; if (d.raf) cancelAnimationFrame(d.raf); gesture.drag = null; if (gesture.timer) clearTimeout(gesture.timer);
   if (dragLayer) dragLayer.hidden = true;
+  $('place-say').hidden = true;
+  if (drop && d.free) { editor.place(d.id, d.free.x, d.free.y); markChanged(); announce('Placed. It stays here until you tidy it. Ctrl+Z undoes it.'); update(); return; }
   if (!drop || !d.target) { announce(drop ? 'Dropped where it already was. Nothing moved.' : 'Move cancelled.'); return; }
   const nodes = editor.document.document.nodes, label = (id) => nodes.find((n) => n.id === id).label;
   const moved = label(d.id), where = label(d.target.parentId), kind = d.target.kind;
@@ -725,7 +875,11 @@ function refreshExtras() {
 {
   $('add').title = 'Add child (Tab or Insert)'; $('edit').title = 'Edit label (F2, or just start typing)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
 }
-ready = true; placeMoreMenu(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();
+if (restored?.ok && restored.document.document.nodes.length > 1) flash('This is your last map, saved in this browser. File, then New, starts fresh.');
+// Phones: the map and the typing box fill exactly what is left under the menus.
+const fitColumn = () => document.documentElement.style.setProperty('--above', `${Math.round(document.querySelector('.map-column').getBoundingClientRect().top + scrollY)}px`);
+addEventListener('resize', fitColumn);
+ready = true; placeMoreMenu(); fitColumn(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();
 if (location.hash === '#test-hooks') window.__mm = { get editor() { return editor; }, get view() { return view; }, get glide() { return glide; }, get calm() { return calm; } }; // lets the browser checks find topics on the canvas; does nothing otherwise
 // A map too big for the small box is restored from the large database once the page is ready (only if nothing has been changed meanwhile).
-if (!restored && bigStore) { const revisionAtStart = documentRevision; readAutosaveAny(storage, bigStore, nextTask).then((found) => { if (found?.ok && documentRevision === revisionAtStart && !dirty && !editor.editing) replaceMap(found, 'Restored your last map from this browser.'); }, () => {}); }
+if (!restored && bigStore) { const revisionAtStart = documentRevision; readAutosaveAny(storage, bigStore, nextTask).then((found) => { if (found?.ok && documentRevision === revisionAtStart && !dirty && !editor.editing) { replaceMap(found, 'Restored your last map from this browser.'); } }, () => {}); }

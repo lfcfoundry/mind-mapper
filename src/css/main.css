@@ -242,3 +242,57 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
   .map-column #stage { height: auto; min-height: 220px; flex: 1; }
   .welcome-card { padding: 10px 12px; } .welcome-card h2, .welcome-card > p, #welcome-add, #welcome-rename { display: none; } .welcome-actions { margin: 0; }
 }
+
+/* Pasting a list: the text beside what it will become. */
+#paste-dialog { width: min(880px, calc(100vw - 24px)); }
+.paste-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.paste-panes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.paste-panes textarea { width: 100%; height: 42vh; box-sizing: border-box; tab-size: 4; }
+#paste-preview { height: 42vh; box-sizing: border-box; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 8px; background: var(--canvas); }
+#paste-preview div { padding: 1px 0 1px 8px; border-left: 2px solid var(--border); margin-bottom: 2px; overflow-wrap: anywhere; }
+#paste-preview p { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+@media (max-width: 700px) { .paste-panes { grid-template-columns: 1fr; } .paste-panes textarea, #paste-preview { height: 24vh; } }
+
+/* The floating idea bar can be moved or hidden (computers only; on phones it sits under the map). */
+#idea-grip, #idea-min { display: none; }
+@media (min-width: 701px) {
+  #idea-grip { display: block; flex: none; width: 24px; min-width: 0; padding: 0; border: 0; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--muted) 2px, transparent 2.5px) center / 9px 9px; }
+  #idea-min { display: block; flex: none; font-size: 13px; }
+  #idea-bar.small { left: auto; right: 16px; margin: 0; width: auto; }
+  #idea-bar.small > :not(.idea-row), #idea-bar.small .idea-row > :not(#idea-grip):not(#idea-min) { display: none !important; }
+  #idea-bar.moved { margin: 0; right: auto; bottom: auto; width: min(620px, calc(100% - 32px)); }
+  #idea-bar.moved.small { width: auto; }
+}
+
+/* Phone first screen: the map and one place to type. */
+@media (max-width: 700px) {
+  header { display: none; }
+  .toolbar::before { content: 'Mind Mapper'; font-weight: 700; margin-right: auto; align-self: center; }
+  .toolbar #add, .toolbar #edit { display: none; }
+  .view-tabs button { padding-block: 4px; }
+  #welcome { display: none !important; }
+  .view-pill { left: auto; right: 6px; bottom: 6px; transform: none; width: auto; flex-wrap: nowrap; }
+  .view-pill > :not(#fit) { display: none; }
+  .map-column { height: calc(100dvh - var(--above, 100px)) !important; }
+  #idea-bar { padding: 8px; }
+  #idea-after { display: none; }
+  #idea-angles button { min-height: 36px; }
+}
+
+/* Hand-placed topics. */
+#pin-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.pin-mark { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--accent); }
+#pin-layer .pin-mark { position: absolute; left: 0; top: 0; }
+#place-say { position: absolute; left: 0; top: 0; z-index: 8; pointer-events: none; padding: 5px 10px; border-radius: 6px; background: var(--ink); color: var(--surface); font-size: 14px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+#place-bar { position: absolute; top: 8px; left: 8px; right: 8px; margin: 0 auto; width: fit-content; z-index: 6; display: flex; gap: 8px; align-items: center; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 14px; }
+#place-bar[hidden], #place-say[hidden] { display: none; }
+.drop-mark.free { border: 2px dashed var(--accent); border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 13px; white-space: nowrap; }
+
+/* Export */
+#export-dialog { width: min(420px, calc(100vw - 24px)); }
+.export-part { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.export-part select { flex: 1; min-width: 0; }
+.export-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#ex-copy { grid-column: 1 / -1; background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
+#ex-copy:hover:enabled { background: var(--accent); }
+#export-say { min-height: 1.4em; font-size: 13px; }

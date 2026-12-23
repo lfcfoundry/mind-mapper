@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.29.0 (2026.12.23)
+- New: an Export button. Copy the map or one branch as an indented list, or save it as text, PNG, SVG, JSON, LFCP or Canvas.
+- Better: a list copied from Mind Mapper pastes back exactly as it was.
+
+## 0.28.1 (2026.12.23)
+- Better: on phones the first screen is the map and one place to type; menus take one row.
+- New: placed spots are saved in map files. Older versions open those files and keep the spots.
+- Better: a note says when the map on screen is the one this browser saved.
+
+## 0.28.0 (2026.12.23)
+- New: drag a topic to open space and it stays there.
+- New layouts: Both sides, Columns and Timeline.
+- Better: pasted lists understand numbering, paths, "Food: apples, pears" and a mark you choose, with a preview and Indent and Outdent.
+- Better: on computers the typing bar can be moved or hidden.
+
 ## 0.27.0 (2026.12.23)
 - Better: on computers the typing bar floats over the map, and switching layouts now glides smoothly while the lines soften and reform.
 

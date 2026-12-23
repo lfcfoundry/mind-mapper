@@ -119,3 +119,12 @@ The owner chose the "Text first" look over Soft cards and today's look. It chang
 - [ ] Preserve the model/command/layout boundaries, single-file offline build, dependencies policy, and existing work.
 
 If a feature request appears to conflict with this standard, explain the conflict and propose a compliant approach before silently diverging. Automated tests support this checklist; they do not replace visual/device review or turn an unverified build into a release-ready product.
+
+## Hand placement, more layouts, movable bar and list preview (0.28.0 amendment, asked for by the owner 2026.12.23)
+
+- A hand-placed topic stays where it is let go (no snapping, no forced gaps). It carries its branch, has a small ringed dot, and can be tidied one at a time or all at once. A label says before release whether a drop will join or only place.
+- Both sides, Columns and Timeline use the same topic cards and branch colors. Columns and Timeline use straight connectors with right angles.
+- On computers the typing bar may be moved or hidden; the browser remembers it. On phones it stays under the map.
+- Paste a list shows the resulting levels beside the text before anything is added.
+- 0.28.1: on phones the page header, welcome card and zoom controls (except Fit map) are not shown, so the map and the typing box fill the screen. The desktop bar has a small drag handle and no title row.
+- 0.29.0: an Export button in the tool bar opens one dialog with Copy as list first. Export Canvas moved there from the File menu.

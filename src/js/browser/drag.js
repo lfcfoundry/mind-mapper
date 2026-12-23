@@ -20,6 +20,7 @@ export function dropTarget(layout, nodes, draggedId, world, vertical = false) {
   }
   if (!hit) return null;
   const r = layout.nodesById[hit.id];
+  if (typeof vertical === 'function') vertical = vertical(hit);
   const along = vertical ? (world.x - r.x) / r.width : (world.y - r.y) / r.height;
   const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
   const siblingsOf = (pid) => nodes.filter((n) => n.parentId === pid && n.id !== draggedId).sort((a, b) => a.order - b.order);
