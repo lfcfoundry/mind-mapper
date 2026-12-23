@@ -46,9 +46,11 @@ function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sl
     const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
     if (Math.max(a.x + a.width, b.x + b.width) < top.x || Math.min(a.x, b.x) > bottom.x || Math.max(a.y + a.height, b.y + b.height) < top.y || Math.min(a.y, b.y) > bottom.y) continue;
     const cax = a.x + a.width / 2, cay = a.y + a.height / 2, cbx = b.x + b.width / 2, cby = b.y + b.height / 2;
-    edgePoint(a, cbx, cby); const x0 = EDGE[0], y0 = EDGE[1]; edgePoint(b, cax, cay); const x1 = EDGE[0], y1 = EDGE[1];
+    edgePoint(a, cbx, cby); let x0 = EDGE[0], y0 = EDGE[1]; edgePoint(b, cax, cay); let x1 = EDGE[0], y1 = EDGE[1];
+    const stacked = Math.abs(cax - cbx) < Math.max(a.width, b.width) / 2 && Math.abs(cay - cby) > a.height + b.height; // one well above the other: a straight line would hide behind the topics between
+    if (stacked) { x0 = a.x + a.width; y0 = cay; x1 = b.x + b.width; y1 = cby; }
     const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, ex = x1 - x0, ey = y1 - y0, len = Math.sqrt(ex * ex + ey * ey) || 1, bend = Math.min(60, len * .25);
-    const qx = mx - ey / len * bend, qy = my + ex / len * bend;
+    const qx = stacked ? Math.max(x0, x1) + 70 : mx - ey / len * bend, qy = stacked ? (y0 + y1) / 2 : my + ex / len * bend;
     groups[l.type].push(x0, y0, qx, qy, x1, y1);
     if (l.directed && words) heads.push(x1, y1, Math.atan2(y1 - qy, x1 - qx));
     if (words) plates.push(l, .25 * x0 + .5 * qx + .25 * x1, .25 * y0 + .5 * qy + .25 * y1);

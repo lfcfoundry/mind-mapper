@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.0 (2026.12.23)
+- Better: drop a topic anywhere on another to move it there, then keep it or switch to a dotted line with one tap.
+- Better: a dotted line between topics stacked one above the other loops out to the side, so you can see it.
+
 ## 0.30.0 (2026.12.23)
 - Better: "Stuck?" first turns your own idea around, then takes you to another branch.
 - New: a "New chain" button starts a fresh run of ideas from the center while you type.

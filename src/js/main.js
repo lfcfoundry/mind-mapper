@@ -603,9 +603,17 @@ function deleteBranch() {
   if (action('deleteSelected')?.ok) showUndoNote(count === 1 ? `Deleted “${short}”.` : `Deleted “${short}” and ${count - 1} sub-${count === 2 ? 'topic' : 'topics'}.`);
 }
 const UNDO_NOTE_LIMIT = 20; let undoNoteTimer = 0;
-function showUndoNote(text) {
-  const note = $('undo-note'); note.querySelector('span').textContent = text; note.hidden = false; clearTimeout(undoNoteTimer); undoNoteTimer = setTimeout(() => { note.hidden = true; }, 10000);
+let dotted = null; // the move just made, which can be swapped for a dotted line while nothing else has changed
+function showUndoNote(text, move = null) {
+  const note = $('undo-note'); dotted = move; $('undo-note-link').hidden = !move; note.classList.toggle('move', !!move); note.querySelector('span').textContent = text; note.hidden = false; clearTimeout(undoNoteTimer); undoNoteTimer = setTimeout(() => { note.hidden = true; }, 10000);
 }
+$('undo-note-link').onclick = () => {
+  const move = dotted; $('undo-note').hidden = true; clearTimeout(undoNoteTimer); canvas.focus({ preventScroll: true });
+  if (!move || editor.studioVersion !== move.doc) { announce('The map has changed since that move. Use Undo.'); return; }
+  if (!action('undo')?.ok) return;
+  if (!editor.crossLinks.some((l) => (l.from === move.from && l.to === move.to) || (l.from === move.to && l.to === move.from))) { const link = editor.addLink(move.from, move.to, 'related'); if (!link.ok) { flash(link.error.message); return; } }
+  editor.select(move.from); markChanged(); update(); reveal(); announce('Kept the old parent and added a dotted line. Ctrl+Z removes the line.');
+};
 $('undo-note-button').onclick = () => { $('undo-note').hidden = true; clearTimeout(undoNoteTimer); action('undo'); canvas.focus({ preventScroll: true }); };
 $('delete').onclick = deleteBranch;
 $('undo').onclick = () => action('undo'); $('redo').onclick = () => action('redo');
@@ -765,7 +773,7 @@ function moveDrag(point, fromScroll) {
   }
   mark.textContent = ''; ghost.hidden = false;
   const name = nodes.find((n) => n.id === (t.kind === 'child' ? t.parentId : t.targetId))?.label ?? '';
-  say.textContent = t.noop ? 'Stays where it was' : t.kind === 'child' ? `Join under “${name.slice(0, 24)}”` : `Join ${t.kind} “${name.slice(0, 24)}”`;
+  say.textContent = t.noop ? 'Stays where it was' : t.kind === 'child' ? `Move under “${name.slice(0, 24)}”` : `Join ${t.kind} “${name.slice(0, 24)}”`;
   if (t.kind === 'child') {
     const a = worldToViewport({ x: t.rect.x, y: t.rect.y }, view); mark.classList.add('inside');
     Object.assign(mark.style, { left: `${a.x - 5}px`, top: `${a.y - 5}px`, width: `${t.rect.width * view.scale + 10}px`, height: `${t.rect.height * view.scale + 10}px` });
@@ -783,10 +791,11 @@ function endDrag(drop) {
   if (drop && d.free) { editor.place(d.id, d.free.x, d.free.y); markChanged(); announce('Placed. It stays here until you tidy it. Ctrl+Z undoes it.'); update(); return; }
   if (!drop || !d.target) { announce(drop ? 'Dropped where it already was. Nothing moved.' : 'Move cancelled.'); return; }
   const nodes = editor.document.document.nodes, label = (id) => nodes.find((n) => n.id === id).label;
-  const moved = label(d.id), where = label(d.target.parentId), kind = d.target.kind;
+  const moved = label(d.id), where = label(d.target.parentId), kind = d.target.kind, was = nodes.find((n) => n.id === d.id).parentId;
   const result = editor.moveTopic(d.id, d.target.parentId, d.target.index);
   if (!result.ok) { flash(result.error.message); return; }
   announce(kind === 'child' ? `Moved “${moved}” under “${where}”. Ctrl+Z undoes it.` : `Moved “${moved}” ${kind} “${label(d.target.targetId)}”. Ctrl+Z undoes it.`); markChanged(); update(); reveal();
+  if (was !== d.target.parentId) showUndoNote(`Moved under “${[...where].length > 30 ? [...where].slice(0, 30).join('') + '…' : where}”.`, { from: d.id, to: d.target.parentId, doc: editor.studioVersion });
 }
 function keyMove(step) {
   const id = editor.selectedId, to = id && keyboardMove(editor.document.document.nodes, id, step);

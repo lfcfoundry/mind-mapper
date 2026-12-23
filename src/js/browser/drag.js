@@ -1,6 +1,6 @@
 // Drag to move: where would a dragged topic land? Pure functions, no page needed.
-// Over the middle of a topic = becomes its child (last). Over the first or last quarter along the sibling direction = lands before or after it.
-const BAND = 0.28;
+// Anywhere on a topic = becomes its child (last). The narrow gap just before or after it, along the sibling direction = lands beside it.
+const GAP = 9;
 function subtreeIds(nodes, id) {
   const kids = new Map();
   for (const n of nodes) if (n.parentId != null) (kids.get(n.parentId) ?? kids.set(n.parentId, []).get(n.parentId)).push(n.id);
@@ -12,23 +12,23 @@ export function dropTarget(layout, nodes, draggedId, world, vertical = false) {
   const dragged = nodes.find((n) => n.id === draggedId);
   if (!dragged || dragged.parentId == null) return null;
   const banned = subtreeIds(nodes, draggedId);
-  let hit = null;
+  const upright = (n) => (typeof vertical === 'function' ? vertical(n) : vertical);
+  let hit = null, beside = null;
   for (const n of nodes) {
     if (banned.has(n.id)) continue;
-    const r = layout.nodesById[n.id];
-    if (r && world.x >= r.x && world.x <= r.x + r.width && world.y >= r.y && world.y <= r.y + r.height) hit = n;
+    const r = layout.nodesById[n.id]; if (!r) continue;
+    const dx = Math.max(r.x - world.x, 0, world.x - r.x - r.width), dy = Math.max(r.y - world.y, 0, world.y - r.y - r.height);
+    if (!dx && !dy) hit = n;
+    else if (n.parentId != null && (upright(n) ? !dy && dx <= GAP : !dx && dy <= GAP)) beside = n;
   }
-  if (!hit) return null;
+  if (!hit && !beside) return null;
+  const onto = !!hit; hit ??= beside;
   const r = layout.nodesById[hit.id];
-  if (typeof vertical === 'function') vertical = vertical(hit);
-  const along = vertical ? (world.x - r.x) / r.width : (world.y - r.y) / r.height;
   const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
   const siblingsOf = (pid) => nodes.filter((n) => n.parentId === pid && n.id !== draggedId).sort((a, b) => a.order - b.order);
-  if (hit.parentId == null || (along >= BAND && along <= 1 - BAND)) {
-    const index = siblingsOf(hit.id).length;
-    return { kind: 'child', targetId: hit.id, parentId: hit.id, index, noop: dragged.parentId === hit.id && dragged.order === index, rect };
-  }
-  const before = along < BAND, list = siblingsOf(hit.parentId), pos = list.findIndex((n) => n.id === hit.id);
+  if (onto) return { kind: 'child', targetId: hit.id, parentId: hit.id, index: siblingsOf(hit.id).length, noop: dragged.parentId === hit.id, rect };
+  vertical = upright(hit);
+  const before = vertical ? world.x < r.x : world.y < r.y, list = siblingsOf(hit.parentId), pos = list.findIndex((n) => n.id === hit.id);
   const index = before ? pos : pos + 1;
   const line = vertical
     ? { x1: before ? r.x - 6 : r.x + r.width + 6, y1: r.y - 4, x2: before ? r.x - 6 : r.x + r.width + 6, y2: r.y + r.height + 4 }

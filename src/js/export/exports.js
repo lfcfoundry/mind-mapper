@@ -50,7 +50,9 @@ export function toSvg(view, tokens) {
   for (const e of layout.structuralEdges) out.push(`<path d="${path(e, layout.direction, view.radial)}" fill="none" stroke="${view.color(e.childId) ?? tokens.connector}" stroke-width="1.75"/>`);
   for (const l of view.links) {
     const p = layout.nodesById[l.from], q = layout.nodesById[l.to];
-    if (p && q) out.push(`<path d="M${p.x + p.width / 2} ${p.y + p.height / 2}L${q.x + q.width / 2} ${q.y + q.height / 2}" fill="none" stroke="${tokens.muted ?? tokens.connector}" stroke-width="1" stroke-dasharray="5 5"><title>${xml(l.type)}</title></path>`);
+    const px = p && p.x + p.width / 2, py = p && p.y + p.height / 2, qx = q && q.x + q.width / 2, qy = q && q.y + q.height / 2;
+    const stacked = p && q && Math.abs(px - qx) < Math.max(p.width, q.width) / 2 && Math.abs(py - qy) > p.height + q.height; // loop out to the side, as on screen
+    if (p && q) out.push(`<path d="${stacked ? `M${p.x + p.width} ${py}Q${Math.max(p.x + p.width, q.x + q.width) + 70} ${(py + qy) / 2} ${q.x + q.width} ${qy}` : `M${px} ${py}L${qx} ${qy}`}" fill="none" stroke="${tokens.muted ?? tokens.connector}" stroke-width="1" stroke-dasharray="5 5"><title>${xml(l.type)}</title></path>`);
   }
   for (const n of Object.values(layout.nodesById)) {
     const root = n.depth === 0;
