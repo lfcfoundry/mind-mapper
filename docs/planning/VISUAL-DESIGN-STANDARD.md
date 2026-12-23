@@ -126,3 +126,4 @@ If a feature request appears to conflict with this standard, explain the conflic
 - Both sides, Columns and Timeline use the same topic cards and branch colors. Columns and Timeline use straight connectors with right angles.
 - On computers the typing bar may be moved or hidden; the browser remembers it. On phones it stays under the map.
 - Paste a list shows the resulting levels beside the text before anything is added.
+- 0.28.1: on phones the page header, welcome card and zoom controls (except Fit map) are not shown, so the map and the typing box fill the screen. The desktop bar has a small drag handle and no title row.

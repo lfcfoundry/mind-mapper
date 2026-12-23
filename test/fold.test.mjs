@@ -52,3 +52,15 @@ test('a hand-placed topic stays put, carries its branch, and Undo and Redo rever
     editor.unplace(id); assert.equal(at().x, auto.x);
   }
 });
+
+test('placed spots are saved in the map file and come back on open', () => {
+  const editor = make(), node = editor.document.document.nodes.find((n) => n.parentId === editor.rootId);
+  editor.setLayout('thread'); editor.place(node.id, 420, -90);
+  const text = JSON.stringify(editor.model), reread = parseAnyMap(text);
+  assert.ok(reread.ok); assert.match(text, /~spot:/);
+  let n = 0;
+  const again = createEditor(reread.document, (t) => t.length * 7, () => 'f' + ++n, { trustCandidate: true }, reread.sidecar);
+  again.setLayout('thread');
+  assert.deepEqual([again.layout.nodesById[node.id].x, again.layout.nodesById[node.id].y], [420, -90]);
+  again.unplace(); assert.doesNotMatch(JSON.stringify(again.model), /~spot:/);
+});

@@ -1,7 +1,12 @@
 # Changelog
 
+## 0.28.1 (2026.12.23)
+- Better: on phones the first screen is the map and one place to type; menus take one row.
+- New: placed spots are saved in map files. Older versions open those files and keep the spots.
+- Better: a note says when the map on screen is the one this browser saved.
+
 ## 0.28.0 (2026.12.23)
-- New: drag a topic to open space and it stays there (kept by this browser, not yet in saved files).
+- New: drag a topic to open space and it stays there.
 - New layouts: Both sides, Columns and Timeline.
 - Better: pasted lists understand numbering, paths, "Food: apples, pears" and a mark you choose, with a preview and Indent and Outdent.
 - Better: on computers the typing bar can be moved or hidden.

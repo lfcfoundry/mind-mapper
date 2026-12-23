@@ -27,6 +27,7 @@ export function outlinePage(ordered, selectedId, page, pageSize, followSelection
   return Math.max(0, Math.min(requested, Math.ceil(ordered.length / pageSize) - 1));
 }
 const TYPED_LABEL = new Set(['supports', 'contradicts', 'causes']);
+const SPOT = /~spot:(-?\d+),(-?\d+),(.*)$/s;
 export function createEditor(document, measure, idFactory, historyOptions = {}, sidecar = { items: new Map(), links: new Map(), homes: new Map(), quotes: [] }, premeasured = null, precomputed = null) {
   sidecar.quotes ??= [];
   // One undo order for tree edits (kept in the command history) and studio edits (kind, note, status, quotes), which only touch the sidecar.
@@ -37,7 +38,20 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
   const history = createCommandHistory(document, { idFactory, ...historyOptions });
   let current = history.getDocument(), selectedId = current.document.rootId, editing = null, mode = 'left-to-right';
   let layout, generation = 0;
-  const pins = new Map(); // hand-placed topics: id -> {dx, dy} from the parent. Kept by the browser, not in the map file.
+  const pins = new Map(); // hand-placed topics: id -> {dx, dy} from the parent. Saved inside the id of the topic's "contains" link,
+  // the one place in the file that every earlier version accepts, ignores and writes back unchanged.
+  for (const n of document.document.nodes) {
+    const at = SPOT.exec(sidecar.homes.get(n.id) ?? '');
+    if (at && at[3] === n.parentId) pins.set(n.id, { dx: Number(at[1]), dy: Number(at[2]) });
+  }
+  function writeSpots() {
+    for (const n of current.document.nodes) {
+      if (n.parentId === null) continue;
+      const had = sidecar.homes.get(n.id), pin = pins.get(n.id), base = had === undefined ? `contains-${n.id}` : had.replace(SPOT, '');
+      const next = pin ? `${base}~spot:${Math.round(pin.dx)},${Math.round(pin.dy)},${n.parentId}` : base;
+      if (next !== had && (pin || had !== undefined)) sidecar.homes.set(n.id, next);
+    }
+  }
   const folded = new Set(); let hidden = null; // folded topics hide their whole branch; this is view state only (not saved, not part of Undo)
   function computeHidden() {
     hidden = null; if (!folded.size) return;
@@ -115,9 +129,9 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     }
     return result;
   }
-  if (precomputed && precomputed.result.ok) { treeCache = precomputed.tree; layout = precomputed.result.layout; generation += 1; } else relayout(); // precomputed: a big file's layout already worked out in short steps
+  if (precomputed && precomputed.result.ok && !pins.size) { treeCache = precomputed.tree; layout = precomputed.result.layout; generation += 1; } else relayout(); // precomputed: a big file's layout already worked out in short steps
   return {
-    get document() { return history.getDocument(); }, get model() { return fold(current, sidecar); }, get layout() { return layout; }, get sidecar() { return sidecar; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
+    get document() { return history.getDocument(); }, get model() { writeSpots(); return fold(current, sidecar); }, get layout() { return layout; }, get sidecar() { return sidecar; }, get layoutMode() { return mode; }, get rootId() { return current.document.rootId; },
     get selectedId() { return selectedId; }, get editing() { return editing && { ...editing }; },
     get mode() { return mode; }, get generation() { return generation; },
     
@@ -191,8 +205,6 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     },
     get placedIds() { return [...pins.keys()].filter((id) => layout.nodesById[id]); },
     isPlaced(id) { return pins.has(id); },
-    get placements() { return [...pins]; },
-    set placements(list) { pins.clear(); for (const [id, at] of list) if (Number.isFinite(at?.dx) && Number.isFinite(at?.dy)) pins.set(id, { dx: at.dx, dy: at.dy }); relayout(false); },
     place(id, x, y) { // one Undo step
       const node = current.document.nodes.find((n) => n.id === id), parent = node && layout.nodesById[node.parentId];
       if (!parent) return;

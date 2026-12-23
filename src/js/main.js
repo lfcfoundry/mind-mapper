@@ -86,7 +86,6 @@ function flushAutosave() {
   if (result.local) settle(true); else { $('save-note').textContent = 'Unsaved file changes · autosave pending'; result.done.then(settle); }
 }
 function markChanged() {
-  savePlaces();
   documentRevision += 1; dirty = true;
   $('save-note').textContent = storage || bigStore ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
   clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 400);
@@ -232,12 +231,8 @@ function placePins() {
   const count = editor.placedIds.length; $('place-bar').hidden = !count || (studio && studio.view !== 'map');
   $('tidy-one').hidden = !editor.isPlaced(editor.selectedId); $('tidy-all').textContent = `Tidy all (${count})`;
 }
-$('tidy-one').onclick = () => { editor.unplace(editor.selectedId); announce('Tidied. Ctrl+Z undoes it.'); savePlaces(); update(); };
-$('tidy-all').onclick = () => { editor.unplace(); announce('All tidied. Ctrl+Z undoes it.'); savePlaces(); update(); };
-// Placements stay in this browser beside the autosaved map; the map file itself is unchanged.
-const PLACES_KEY = 'mind-mapper:placed:v1';
-function savePlaces() { try { const list = editor.placements, key = editor.document.document.id; if (list.length) storage.setItem(PLACES_KEY, JSON.stringify({ key, list })); else storage.removeItem(PLACES_KEY); } catch { /* placements last for this visit only */ } }
-function loadPlaces() { try { const saved = JSON.parse(storage.getItem(PLACES_KEY)); if (saved?.key === editor.document.document.id) editor.placements = saved.list; } catch { /* no saved placements */ } }
+$('tidy-one').onclick = () => { editor.unplace(editor.selectedId); announce('Tidied. Ctrl+Z undoes it.'); markChanged(); update(); };
+$('tidy-all').onclick = () => { editor.unplace(); announce('All tidied. Ctrl+Z undoes it.'); markChanged(); update(); };
 function afterDraw() {
   placePins(); placeFoldMarks(); positionEditor(); diag.markFirstDraw();
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
@@ -674,7 +669,7 @@ function endDrag(drop) {
   const d = gesture?.drag; if (!d) return; if (d.raf) cancelAnimationFrame(d.raf); gesture.drag = null; if (gesture.timer) clearTimeout(gesture.timer);
   if (dragLayer) dragLayer.hidden = true;
   $('place-say').hidden = true;
-  if (drop && d.free) { editor.place(d.id, d.free.x, d.free.y); savePlaces(); announce('Placed. It stays here until you tidy it. Ctrl+Z undoes it.'); update(); return; }
+  if (drop && d.free) { editor.place(d.id, d.free.x, d.free.y); markChanged(); announce('Placed. It stays here until you tidy it. Ctrl+Z undoes it.'); update(); return; }
   if (!drop || !d.target) { announce(drop ? 'Dropped where it already was. Nothing moved.' : 'Move cancelled.'); return; }
   const nodes = editor.document.document.nodes, label = (id) => nodes.find((n) => n.id === id).label;
   const moved = label(d.id), where = label(d.target.parentId), kind = d.target.kind;
@@ -794,8 +789,11 @@ function refreshExtras() {
 {
   $('add').title = 'Add child (Tab or Insert)'; $('edit').title = 'Edit label (F2, or just start typing)'; $('delete').title = 'Delete branch (Delete)'; $('undo').title = 'Undo (Ctrl+Z)'; $('redo').title = 'Redo (Ctrl+Y)';
 }
-if (restored?.ok) { loadPlaces(); update(); }
-ready = true; placeMoreMenu(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();
+if (restored?.ok && restored.document.document.nodes.length > 1) flash('This is your last map, saved in this browser. File, then New, starts fresh.');
+// Phones: the map and the typing box fill exactly what is left under the menus.
+const fitColumn = () => document.documentElement.style.setProperty('--above', `${Math.round(document.querySelector('.map-column').getBoundingClientRect().top + scrollY)}px`);
+addEventListener('resize', fitColumn);
+ready = true; placeMoreMenu(); fitColumn(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();
 if (location.hash === '#test-hooks') window.__mm = { get editor() { return editor; }, get view() { return view; }, get glide() { return glide; }, get calm() { return calm; } }; // lets the browser checks find topics on the canvas; does nothing otherwise
 // A map too big for the small box is restored from the large database once the page is ready (only if nothing has been changed meanwhile).
-if (!restored && bigStore) { const revisionAtStart = documentRevision; readAutosaveAny(storage, bigStore, nextTask).then((found) => { if (found?.ok && documentRevision === revisionAtStart && !dirty && !editor.editing) { replaceMap(found, 'Restored your last map from this browser.'); loadPlaces(); update(); } }, () => {}); }
+if (!restored && bigStore) { const revisionAtStart = documentRevision; readAutosaveAny(storage, bigStore, nextTask).then((found) => { if (found?.ok && documentRevision === revisionAtStart && !dirty && !editor.editing) { replaceMap(found, 'Restored your last map from this browser.'); } }, () => {}); }

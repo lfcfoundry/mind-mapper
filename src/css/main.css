@@ -254,17 +254,29 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 @media (max-width: 700px) { .paste-panes { grid-template-columns: 1fr; } .paste-panes textarea, #paste-preview { height: 24vh; } }
 
 /* The floating idea bar can be moved or hidden (computers only; on phones it sits under the map). */
-#idea-head { display: none; }
+#idea-grip, #idea-min { display: none; }
 @media (min-width: 701px) {
-  #idea-head { display: flex; justify-content: space-between; margin: -4px 0 6px; }
-  #idea-head button { min-height: 0; padding: 2px 8px; font-size: 12px; }
-  #idea-grip { flex: 1; margin-right: 8px; cursor: grab; touch-action: none; }
+  #idea-grip { display: block; flex: none; width: 24px; min-width: 0; padding: 0; border: 0; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--muted) 2px, transparent 2.5px) center / 9px 9px; }
+  #idea-min { display: block; flex: none; font-size: 13px; }
   #idea-bar.small { left: auto; right: 16px; margin: 0; width: auto; }
-  #idea-bar.small > :not(#idea-head) { display: none !important; }
-  #idea-bar.small #idea-head { margin: 0; }
-  #idea-bar.small #idea-grip { min-width: 90px; }
+  #idea-bar.small > :not(.idea-row), #idea-bar.small .idea-row > :not(#idea-grip):not(#idea-min) { display: none !important; }
   #idea-bar.moved { margin: 0; right: auto; bottom: auto; width: min(620px, calc(100% - 32px)); }
   #idea-bar.moved.small { width: auto; }
+}
+
+/* Phone first screen: the map and one place to type. */
+@media (max-width: 700px) {
+  header { display: none; }
+  .toolbar::before { content: 'Mind Mapper'; font-weight: 700; margin-right: auto; align-self: center; }
+  .toolbar #add, .toolbar #edit { display: none; }
+  .view-tabs button { padding-block: 4px; }
+  #welcome { display: none !important; }
+  .view-pill { left: auto; right: 6px; bottom: 6px; transform: none; width: auto; flex-wrap: nowrap; }
+  .view-pill > :not(#fit) { display: none; }
+  .map-column { height: calc(100dvh - var(--above, 100px)) !important; }
+  #idea-bar { padding: 8px; }
+  #idea-after { display: none; }
+  #idea-angles button { min-height: 36px; }
 }
 
 /* Hand-placed topics. */
