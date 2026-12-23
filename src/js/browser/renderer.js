@@ -93,6 +93,9 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
     if (colors) { context.beginPath(); context.strokeStyle = colorFor(edge.childId); context.lineWidth = 1.75 / view.scale; context.lineCap = 'round'; }
     const a = edge.from, b = edge.to, dx = b.x - a.x, dy = b.y - a.y;
     context.moveTo(a.x, a.y);
+    if (editor.layout.direction === 'thread') { // straight down a thread; a rounded elbow where it steps right
+      if (dx > 1) { context.lineTo(a.x, b.y - 12); context.quadraticCurveTo(a.x, b.y, b.x, b.y); } else context.lineTo(b.x, b.y);
+    } else
     // Gentle S-curves for axis-aligned layouts; straight spokes stay straight in the radial layout.
     if (editor.layoutMode !== 'radial' && Math.abs(dx) > 1 && Math.abs(dy) > 1) {
       if (Math.abs(dx) >= Math.abs(dy)) context.bezierCurveTo(a.x + dx / 2, a.y, a.x + dx / 2, b.y, b.x, b.y);

@@ -293,3 +293,13 @@ test("radial layout accepts wide maps on a full ring (rounding error regression)
     assertFiniteLayout(layout);
   }
 });
+
+test("thread layout: a run of single children stays in one column and forks step right", () => {
+  const deep = run(generatedTree(6, "deep"), "tree", "thread");
+  const xs = Object.values(deep.nodesById).map((n) => n.x), ys = Object.values(deep.nodesById).map((n) => n.y);
+  assert.equal(new Set(xs).size, 2); // the center, then one column
+  assert.deepEqual(ys, [...ys].sort((a, b) => a - b));
+  const wide = run(generatedTree(4, "wide"), "tree", "thread");
+  assert.deepEqual(Object.values(wide.nodesById).map((n) => n.x), [0, 30, 30, 30]);
+  assert.equal(wide.structuralEdges.length, 3);
+});

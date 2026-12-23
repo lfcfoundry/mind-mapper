@@ -215,3 +215,25 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 /* Welcome card: lists and files are offered up front; phones get a touch hint instead of key hints. */
 .welcome-hint-touch { display: none; }
 @media (max-width: 700px) { .welcome-hint-keys { display: none; } .welcome-hint-touch { display: block; } }
+
+/* Idea bar: type, press Enter, watch it land. It sits below the map, never over topics. */
+.map-column { display: flex; flex-direction: column; min-width: 0; }
+.map-column #stage { height: max(340px, calc(100dvh - 360px)); flex: 1; }
+#idea-bar { padding: 8px 12px; background: var(--surface); border-top: 1px solid var(--border); }
+.idea-row { display: flex; gap: 6px; }
+#idea-input { flex: 1; min-width: 0; min-height: 46px; font: inherit; font-size: 17px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); color: var(--ink); }
+#idea-input:focus-visible { outline: 3px solid var(--accent); outline-offset: -1px; }
+#idea-add { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
+#idea-add:hover:enabled { background: var(--accent); }
+#idea-stuck.nudge { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+#idea-question { margin: 0 0 6px; font-size: 16px; font-weight: 650; }
+#idea-angles { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
+#idea-angles button { flex: none; white-space: nowrap; }
+#idea-question[hidden], #idea-angles[hidden] { display: none; }
+#idea-after { margin: 4px 0 0; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#app.named #welcome { display: none; }
+@media (max-width: 700px) {
+  .map-column { height: calc(100dvh - 170px); min-height: 400px; }
+  .map-column #stage { height: auto; min-height: 220px; }
+  .welcome-card { padding: 10px 12px; } .welcome-card h2, .welcome-card > p, #welcome-add, #welcome-rename { display: none; } .welcome-actions { margin: 0; }
+}

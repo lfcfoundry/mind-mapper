@@ -43,7 +43,9 @@ async function premeasure(doc) {
 function makeEditor(loaded) {
   const doc = loaded.document;
   usedIds = new Set(doc.document.nodes.map((n) => n.id).concat(doc.document.relationships.map((r) => r.id)));
-  return createEditor(doc, measureCached, nextId, { trustCandidate: true, trustInitial: true }, loaded.sidecar, loaded.document === premeasuredFor ? premeasured : null, loaded.document === premeasuredFor ? precomputedLayout : null);
+  const made = createEditor(doc, measureCached, nextId, { trustCandidate: true, trustInitial: true }, loaded.sidecar, loaded.document === premeasuredFor ? premeasured : null, loaded.document === premeasuredFor ? precomputedLayout : null);
+  if (matchMedia('(max-width: 700px)').matches && doc.document.nodes.length < 2000) made.setLayout('thread'); // a tall screen reads a downward map
+  return made;
 }
 let storage = null;
 try { storage = window.localStorage; } catch { /* restricted browser context; file save remains available */ }
@@ -269,7 +271,7 @@ function draw() {
     lastLayout = editor.layout; lastEditor = editor; glide = null;
     openedBig = false;
     const options = drawOptions();
-    if (view.scale < .2 && !options.focus && !options.enter && !editor.editing && workerDrawSupported()) { // zoomed out on a big map: draw the picture in a background worker
+    if (view.scale < .2 && editor.layoutMode !== 'thread' && !options.focus && !options.enter && !editor.editing && workerDrawSupported()) { // zoomed out on a big map: draw the picture in a background worker
       const startedAt = performance.now(), tokens = theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS;
       const job = startWorkerDraw({
         editor, view, size, tokens, colors: options.branchColors, pixelWidth: canvas.width, pixelHeight: canvas.height,
@@ -361,6 +363,7 @@ function refreshOutline(focusSelected = false, followSelection = false) {
 }
 function update(focusOutline = false) {
   $('undo').disabled = !editor.canUndo; $('redo').disabled = !editor.canRedo;
+  $('layout').value = editor.layoutMode; refreshIdeaBar();
   $('add').disabled = !editor.selectedId; $('edit').disabled = !editor.selectedId;
   $('read-selected').disabled = !editor.selectedId;
   $('delete').disabled = !editor.selectedId || editor.selectedId === editor.rootId;
@@ -409,6 +412,42 @@ $('label-input').onkeydown = (event) => {
 $('label-input').oninput = positionEditor;
 $('next-idea').onclick = () => { after = 'sibling'; $('editor').requestSubmit(); };
 $('add-under').onclick = () => { after = 'child'; $('editor').requestSubmit(); };
+// The idea bar: each idea follows the one before it (the new topic stays selected); tapping a topic forks from there.
+const ANGLES = ['Who', 'Where', 'Cost', 'What could go wrong', 'Something wild'];
+const ASK = ['What is one part of “X”?', 'What do you need for “X”?', 'Who else cares about “X”?', 'What could go wrong with “X”?', 'What would make “X” much better?', 'What would a stranger ask about “X”?', 'What does “X” remind you of?', 'What is the opposite of “X”?', 'What if “X” were not allowed?'];
+let asked = 0, question = '', askedFor = null, stuckTimer = 0;
+const unnamed = () => editor.document.document.nodes.length === 1 && editor.document.document.nodes[0].label === 'My mind map';
+function rest() { clearTimeout(stuckTimer); $('idea-stuck').classList.remove('nudge'); stuckTimer = setTimeout(() => { if (!unnamed()) $('idea-stuck').classList.add('nudge'); }, 20000); } // a long pause only outlines the button; nothing pops up
+function refreshIdeaBar() {
+  const nodes = editor.document.document.nodes, selected = nodes.find((n) => n.id === editor.selectedId), blankMap = unnamed();
+  if (askedFor !== editor.selectedId) { asked = 0; question = ''; askedFor = editor.selectedId; }
+  $('idea-input').placeholder = blankMap ? 'What is the map about?' : 'Next idea, then Enter';
+  $('idea-stuck').hidden = blankMap;
+  $('app').classList.toggle('named', !blankMap);
+  $('idea-after').textContent = blankMap || !selected ? '' : `Next idea follows “${selected.label}”. Tap another topic to fork there.`;
+  $('idea-question').textContent = question; $('idea-question').hidden = !question;
+  const used = new Set(nodes.filter((n) => n.parentId === editor.rootId).map((n) => n.label)), free = ANGLES.filter((a) => !used.has(a)), bar = $('idea-angles');
+  bar.hidden = blankMap || editor.selectedId !== editor.rootId || !free.length;
+  bar.replaceChildren(...free.map((a) => Object.assign(document.createElement('button'), { type: 'button', textContent: a })));
+}
+function follow() { // keep the whole map in view while it is readable, then keep the newest idea in view
+  const whole = fitView(editor.layout.bounds, size.width, size.height);
+  if (whole.scale >= .85) { glideViewTo({ ...whole, scale: Math.min(whole.scale, 1.15), ...centered(editor.layout.bounds, Math.min(whole.scale, 1.15)) }); return; }
+  const n = editor.layout.nodesById[editor.selectedId], s = .85;
+  glideViewTo({ ...view, scale: s, x: editor.layout.bounds.width * s <= size.width - 32 ? centered(editor.layout.bounds, s).x : Math.min(16 - editor.layout.bounds.x * s, size.width / 2 - (n.x + n.width / 2) * s), y: size.height * .65 - (n.y + n.height / 2) * s });
+}
+const centered = (b, s) => ({ x: size.width / 2 - (b.x + b.width / 2) * s, y: size.height / 2 - (b.y + b.height / 2) * s });
+function addIdea(text) {
+  if (editor.editing) { announce('Save or cancel the current label edit first.'); return false; }
+  if (unnamed()) { editor.select(editor.rootId); editor.beginEdit(); const named = editor.commitEdit(text); if (!named.ok) { editor.cancelEdit(); flash(named.error.message); return false; } editor.setLayout('thread'); } // a stream of ideas reads downward
+  else { const result = diag.time('edit addIdea', () => editor.addChild(text)); if (!result.ok) { flash(result.error.message); return false; } lastMade = editor.selectedId; }
+  question = ''; asked = 0; markChanged(); update(); follow(); rest(); return true;
+}
+$('idea-bar').onsubmit = (event) => { event.preventDefault(); const text = $('idea-input').value.trim(); if (text && addIdea(text)) $('idea-input').value = ''; $('idea-input').focus(); };
+$('idea-add').onpointerdown = $('idea-stuck').onpointerdown = $('idea-angles').onpointerdown = (event) => event.preventDefault(); // keeps the phone keyboard up
+$('idea-input').oninput = rest;
+$('idea-stuck').onclick = () => { const node = editor.document.document.nodes.find((n) => n.id === editor.selectedId); if (!node) return; question = ASK[asked++ % ASK.length].replace('X', () => node.label); refreshIdeaBar(); rest(); $('idea-input').focus(); };
+$('idea-angles').onclick = (event) => { const button = event.target.closest('button'); if (!button) return; editor.select(editor.rootId); addIdea(button.textContent); $('idea-input').focus(); };
 $('add').onclick = () => { if (action('addChild')?.ok) { beginEdit(); fresh = true; } };
 $('edit').onclick = beginEdit;
 function deleteBranch() {
