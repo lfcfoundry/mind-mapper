@@ -1,16 +1,29 @@
 # LFCFoundry Mind Mapper
 
-An offline-first, single-file browser application for creating and organizing structured mind maps. The planned product centers on a rooted hierarchy with optional cross-links and direct visual editing.
+An offline, single-file mind map editor for your browser. Your maps stay on your device.
 
-## Development status
+## What it is and how it works
 
-The browser application provides an editable Canvas mind map with inline labels, child creation, confirmed subtree deletion, undo/redo, five layout views, pan/zoom, a paged HTML outline, browser autosave, and JSON file open/save. Autosave uses browser storage and is best-effort; use **File → Save file** for a portable copy. Storage restrictions, quota failures, and browser file-picker behavior can limit recovery.
+Mind Mapper turns ideas into a rooted map you can edit directly. Tap or click a topic to select it, **Edit label** (or double-click) to rename it, and **Add child** to grow the map. You get:
 
-Mind Mapper is one local file: open **dist/mind-mapper.html** straight from your device after building it. There is no public website for it, and it needs no server or network. Tap/click a topic, use **Edit label** (or double-click), and choose **Add child** to grow the map. **Fit map** shows the complete structure; on large maps its labels are reduced. Select a topic and use **Read** to center it at 100% for full-size text, then pan or navigate the outline to keep reading. The detailed controls, architecture, and verification limits are in [Browser editor](docs/planning/BROWSER-EDITOR.md). The automated Node suite and single-file build checks pass; see that document for browser qualification coverage and remaining manual checks.
+- **Five layout views**, pan and zoom, and **Fit map** to see the whole structure.
+- **Read** to center a topic at full size, and a paged HTML outline.
+- **Undo and redo**, confirmed subtree deletion, and browser autosave.
+- **File open and save** as JSON. Use **File, Save file** for a portable copy: autosave is best-effort and browser storage can be restricted.
 
-The look (2026-12-17) was shaped by a study of public pages of other mind map and whiteboard apps; we took general patterns only, never artwork or exact looks: the contextual-tool and floating view-bar idea from [Whimsical](https://whimsical.com/mind-maps) and [tldraw](https://www.tldraw.com/), rounded smooth-curve branches from [MindMeister](https://www.mindmeister.com/) and [Xmind](https://xmind.com/), the near-empty header of [Excalidraw](https://excalidraw.com/), the numbered, colored branches seen in MindMeister and Xmind, a first-run welcome card in the spirit of Excalidraw's empty-canvas hints, and the dark theme that whiteboards such as tldraw offer. Details: the findings file in the project notes.
+It is one local file, `dist/mind-mapper.html`, built from this repository. It needs no server, network, or install, and there is no public website for it.
 
-All visual changes must comply with the shared [visual design standard](docs/planning/VISUAL-DESIGN-STANDARD.md). Codex and Claude Code use the same mandatory reference through the repository's root instruction files. Current visual consistency has been reviewed in source and supported by automated checks; actual visual/device acceptance remains pending.
+## Why it exists
+
+Many mind mapping tools want an account, a subscription or an upload. Mind Mapper is for people who want to think on a map without any of that: one file, offline, with the data staying with you.
+
+Status: in development. The automated Node suite and single-file build checks pass; actual visual, device, accessibility and offline qualification still need recorded manual checks (see [Browser editor](docs/planning/BROWSER-EDITOR.md)).
+
+## Credits and design
+
+The look (2026-12-17) came from a study of public pages of other mind map and whiteboard apps. We took general patterns only, never artwork or exact looks: the contextual-tool and floating view-bar idea from [Whimsical](https://whimsical.com/mind-maps) and [tldraw](https://www.tldraw.com/), rounded smooth-curve branches from [MindMeister](https://www.mindmeister.com/) and [Xmind](https://xmind.com/), the near-empty header of [Excalidraw](https://excalidraw.com/), numbered colored branches seen in MindMeister and Xmind, a first-run welcome card in the spirit of Excalidraw's empty-canvas hints, and the dark theme that whiteboards such as tldraw offer.
+
+All visual changes must comply with the shared [visual design standard](docs/planning/VISUAL-DESIGN-STANDARD.md). Codex and Claude Code use it through the repository's root instruction files.
 
 ## Build and test
 
