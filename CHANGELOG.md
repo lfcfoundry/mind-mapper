@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.0 (2026.12.23)
+- Better: "Stuck?" first turns your own idea around, then takes you to another branch.
+- New: a "New chain" button starts a fresh run of ideas from the center while you type.
+- New: one quiet line of encouragement at your first long pause, with a way to turn it off.
+
 ## 0.29.1 (2026.12.23)
 - New: "Just what's on screen" for PNG and SVG pictures, at the zoom and position you see.
 - Removed for now: the LFCP table export. The app file is much smaller. The other exports stay.

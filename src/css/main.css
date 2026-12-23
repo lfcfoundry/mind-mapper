@@ -229,7 +229,13 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 #idea-angles { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
 #idea-angles button { flex: none; white-space: nowrap; }
 #idea-question[hidden], #idea-angles[hidden] { display: none; }
-#idea-after { margin: 4px 0 0; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.idea-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+#idea-after { flex: 1; min-width: 0; margin: 0; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#idea-new { flex: none; margin-left: auto; min-height: 36px; font-size: 14px; }
+#idea-new[hidden], #idea-cheer[hidden] { display: none; }
+#idea-cheer { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+#idea-cheer span { flex: 1; }
+#idea-cheer button { flex: none; font-size: 12px; min-height: 32px; }
 #app.named #welcome { display: none; }
 /* Computers: the idea bar floats over the bottom of the map (owner's decision, 2026.12.23). The view centers the map in the space above it. */
 @media (min-width: 701px) {

@@ -81,6 +81,18 @@ try{for(const width of [360,1280]){
   check(count()===1&&d.querySelectorAll('.fold-mark').length===1&&d.querySelector('.fold-mark').textContent==='+1',`${width}: Space folds the center topic into a +1 mark`);
   fire(canvas,' ');for(let i=0;i<10&&d.querySelector('.fold-mark');i++)await wait();check(count()===2&&!d.querySelector('.fold-mark'),`${width}: Space shows the branch again`);
  }
+ { // idea bar: Stuck?, New chain, one quiet line at a long pause
+  const count=()=>$('outline').children.length,add=(t)=>{$('idea-input').value=t;$('idea-bar').requestSubmit();},selected=()=>$('outline').querySelector('[aria-selected=true]').textContent;
+  const later=w.setTimeout.bind(w);w.setTimeout=(f,ms,...a)=>later(f,ms===20000?0:ms,...a);
+  $('outline').children[0].click();check($('idea-new').hidden,`${width}: New chain hidden on the center topic`);
+  add('Alpha');add('Beta');$('outline').children[0].click();add('Gamma');add('Delta');await wait();await wait();
+  check(!$('idea-cheer').hidden,`${width}: one quiet line after a long pause`);
+  $('idea-stuck').click();check($('idea-question').textContent.includes('Delta')&&selected().includes('Delta'),`${width}: first Stuck? turns the current idea around`);
+  const before=selected();$('idea-stuck').click();check(selected()!==before&&!$('idea-question').hidden&&!$('idea-question').textContent.includes('Delta'),`${width}: next Stuck? moves to another branch`);
+  $('idea-new').click();check(selected()===$('outline').children[0].textContent&&$('idea-new').hidden,`${width}: New chain goes back to the center`);
+  add('Echo');await wait();await wait();check($('idea-cheer').hidden,`${width}: the quiet line shows once a visit`);
+  w.setTimeout=later;for(let i=0;i<12&&count()>2;i++){$('undo').click();await wait();}check(count()===2,`${width}: idea bar checks undone`);
+ }
  for(const value of ['left-to-right','right-to-left','top-to-bottom','bottom-to-top','radial']){
  $('layout').value=value;$('layout').dispatchEvent(new w.Event('change'));await wait();check($('outline').children.length===2&&!$('undo').disabled,`${width}: ${value}`);}
  $('zoom-in').click();await wait();const zoom=$('zoom-label').textContent;$('zoom-out').click();await wait();check(zoom!==$('zoom-label').textContent,`${width}: zoom`);

@@ -500,17 +500,40 @@ $('next-idea').onclick = () => { after = 'sibling'; $('editor').requestSubmit();
 $('add-under').onclick = () => { after = 'child'; $('editor').requestSubmit(); };
 // The idea bar: each idea follows the one before it (the new topic stays selected); tapping a topic forks from there.
 const ANGLES = ['Who', 'Where', 'Cost', 'What could go wrong', 'Something wild'];
-const ASK = ['What is one part of “X”?', 'What do you need for “X”?', 'Who else cares about “X”?', 'What could go wrong with “X”?', 'What would make “X” much better?', 'What would a stranger ask about “X”?', 'What does “X” remind you of?', 'What is the opposite of “X”?', 'What if “X” were not allowed?'];
-let asked = 0, question = '', askedFor = null, stuckTimer = 0;
+const TURN = ['What does “X” remind you of?', 'What would a stranger ask about “X”?', 'What if “X” were not allowed?', 'What is the opposite of “X”?', 'Who would hate “X”, and why?']; // each changes direction but keeps the person's own words; no close hints such as parts or needs
+let asked = 0, question = '', askedFor = null, stuckTimer = 0, turns = 0, made = 0, cheered = false;
+const CHEER_KEY = 'mind-mapper:cheer-off:v1';
+const cheerOff = () => { try { return localStorage.getItem(CHEER_KEY) === '1'; } catch { return false; } };
 const unnamed = () => editor.document.document.nodes.length === 1 && editor.document.document.nodes[0].label === 'My mind map';
-function rest() { clearTimeout(stuckTimer); $('idea-stuck').classList.remove('nudge'); stuckTimer = setTimeout(() => { if (!unnamed()) $('idea-stuck').classList.add('nudge'); }, 20000); } // a long pause only outlines the button; nothing pops up
+function rest() { // a long pause outlines the button; the first one in a visit also shows one quiet line. Nothing pops up.
+  clearTimeout(stuckTimer); $('idea-stuck').classList.remove('nudge'); $('idea-cheer').hidden = true;
+  stuckTimer = setTimeout(() => {
+    if (unnamed()) return;
+    $('idea-stuck').classList.add('nudge');
+    if (!cheered && made >= 3 && !question && !document.hidden && !cheerOff()) { cheered = true; $('idea-cheer').hidden = false; }
+  }, 20000);
+}
+function stuck() { // first tap turns the current idea around, the next one moves to the quietest other branch, and so on
+  const { nodes } = editor.document.document, byId = new Map(nodes.map((n) => [n.id, n]));
+  let node = byId.get(editor.selectedId); if (!node) return;
+  if (asked % 2) {
+    const top = (n) => { while (n.parentId != null && n.parentId !== editor.rootId) n = byId.get(n.parentId); return n; };
+    const here = node.id === editor.rootId ? null : top(node).id, size = new Map();
+    for (const n of nodes) if (n.id !== editor.rootId) size.set(top(n).id, (size.get(top(n).id) ?? 0) + 1);
+    const other = nodes.filter((n) => n.parentId === editor.rootId && n.id !== here).sort((a, b) => size.get(a.id) - size.get(b.id))[0];
+    node = other ?? byId.get(editor.rootId); editor.select(node.id); askedFor = node.id;
+  }
+  question = TURN[turns++ % TURN.length].replace('X', () => node.label); asked += 1;
+  update(); reveal(); rest(); $('idea-input').focus();
+}
 function refreshIdeaBar() {
   const nodes = editor.document.document.nodes, selected = nodes.find((n) => n.id === editor.selectedId), blankMap = unnamed();
   if (askedFor !== editor.selectedId) { asked = 0; question = ''; askedFor = editor.selectedId; }
   $('idea-input').placeholder = blankMap ? 'What is the map about?' : 'Next idea, then Enter';
   $('idea-stuck').hidden = blankMap;
   $('app').classList.toggle('named', !blankMap);
-  $('idea-after').textContent = blankMap || !selected ? '' : `Next idea follows “${selected.label}”. Tap another topic to fork there.`;
+  $('idea-after').textContent = blankMap || !selected ? '' : `Next idea follows “${selected.label}”.`;
+  $('idea-new').hidden = blankMap || editor.selectedId === editor.rootId;
   $('idea-question').textContent = question; $('idea-question').hidden = !question;
   const used = new Set(nodes.filter((n) => n.parentId === editor.rootId).map((n) => n.label)), free = ANGLES.filter((a) => !used.has(a)), bar = $('idea-angles');
   bar.hidden = blankMap || editor.selectedId !== editor.rootId || !free.length;
@@ -527,7 +550,7 @@ function addIdea(text) {
   if (editor.editing) { announce('Save or cancel the current label edit first.'); return false; }
   if (unnamed()) { editor.select(editor.rootId); editor.beginEdit(); const named = editor.commitEdit(text); if (!named.ok) { editor.cancelEdit(); flash(named.error.message); return false; } switching = true; editor.setLayout('thread'); } // a stream of ideas reads downward
   else { const result = diag.time('edit addIdea', () => editor.addChild(text)); if (!result.ok) { flash(result.error.message); return false; } lastMade = editor.selectedId; }
-  question = ''; asked = 0; markChanged(); update(); follow(); rest(); return true;
+  question = ''; asked = 0; made += 1; markChanged(); update(); follow(); rest(); return true;
 }
 // The floating bar (computers): drag it by "Move", or hide it to a small button. The browser remembers both.
 const BAR_KEY = 'mind-mapper:bar:v1';
@@ -560,9 +583,14 @@ $('idea-min').onclick = () => setBar(barAt, !$('idea-bar').classList.contains('s
 try { const saved = JSON.parse(localStorage.getItem(BAR_KEY)); if (saved) setBar(saved.at, !!saved.small, false); } catch { /* starts in its usual place */ }
 addEventListener('resize', () => { if (barAt) setBar(barAt, undefined, false); });
 $('idea-bar').onsubmit = (event) => { event.preventDefault(); const text = $('idea-input').value.trim(); if (text && addIdea(text)) $('idea-input').value = ''; $('idea-input').focus(); };
-$('idea-add').onpointerdown = $('idea-stuck').onpointerdown = $('idea-angles').onpointerdown = (event) => event.preventDefault(); // keeps the phone keyboard up
+$('idea-new').onpointerdown = $('idea-add').onpointerdown = $('idea-stuck').onpointerdown = $('idea-angles').onpointerdown = (event) => event.preventDefault(); // keeps the phone keyboard up
 $('idea-input').oninput = rest;
-$('idea-stuck').onclick = () => { const node = editor.document.document.nodes.find((n) => n.id === editor.selectedId); if (!node) return; question = ASK[asked++ % ASK.length].replace('X', () => node.label); refreshIdeaBar(); rest(); $('idea-input').focus(); };
+$('idea-stuck').onclick = stuck;
+$('idea-new').onclick = () => {
+  if (editor.editing) { announce('Save or cancel the current label edit first.'); return; }
+  editor.select(editor.rootId); update(); reveal(); rest(); announce('New chain: the next idea starts from the center.'); $('idea-input').focus();
+};
+$('idea-cheer-off').onclick = () => { try { localStorage.setItem(CHEER_KEY, '1'); } catch { /* this visit only */ } $('idea-cheer').hidden = true; $('idea-input').focus(); };
 $('idea-angles').onclick = (event) => { const button = event.target.closest('button'); if (!button) return; editor.select(editor.rootId); addIdea(button.textContent); $('idea-input').focus(); };
 $('add').onclick = () => { if (action('addChild')?.ok) { beginEdit(); fresh = true; } };
 $('edit').onclick = beginEdit;
