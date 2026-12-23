@@ -37,6 +37,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
   const history = createCommandHistory(document, { idFactory, ...historyOptions });
   let current = history.getDocument(), selectedId = current.document.rootId, editing = null, mode = 'left-to-right';
   let layout, generation = 0;
+  const pins = new Map(); // hand-placed topics: id -> {dx, dy} from the parent. Kept by the browser, not in the map file.
   const folded = new Set(); let hidden = null; // folded topics hide their whole branch; this is view state only (not saved, not part of Undo)
   function computeHidden() {
     hidden = null; if (!folded.size) return;
@@ -61,8 +62,42 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     const result = layoutValidatedDocument(shown, mode === 'radial' ? { type: 'radial', trustedSizes: sizes, preparedTree: treeCache }
       : { type: 'tree', direction: mode, trustedSizes: sizes, preparedTree: treeCache });
     if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(' '));
-    layout = result.layout; generation += 1;
+    layout = pins.size ? placeByHand(result.layout, shown, sizes) : result.layout; generation += 1;
   }
+  // TRIAL: hand-placed topics. Kept in the page only, as a set distance from the parent; the branch travels along.
+  function placeByHand(auto, shown, sizes) {
+    const full = treeCache, live = new Set(current.document.nodes.map((n) => n.id));
+    const held = new Map([...pins].filter(([id]) => live.has(id) && id !== current.document.rootId && !hidden?.has(id))); // a deleted topic keeps its spot for Undo
+    if (!held.size) return auto;
+    const byId = new Map(shown.document.nodes.map((n) => [n.id, n])), group = new Map(), members = new Map();
+    for (const id of full.preorder) { const g = id === current.document.rootId || held.has(id) ? id : group.get(byId.get(id).parentId); group.set(id, g); if (!members.has(g)) members.set(g, []); members.get(g).push(byId.get(id)); }
+    const horizontal = mode !== 'top-to-bottom' && mode !== 'bottom-to-top', threaded = ['thread', 'columns', 'timeline'].includes(mode), nodesById = {}, edges = new Map();
+    for (const [rootId, list] of members) {
+      const pin = held.get(rootId), orders = new Map();
+      const nodes = [...list].sort((a, b) => a.order - b.order).map((n) => { if (n.id === rootId) return { ...n, parentId: null, order: 0 }; const order = orders.get(n.parentId) ?? 0; orders.set(n.parentId, order + 1); return { ...n, order }; });
+      const doc = { ...shown, document: { ...shown.document, rootId, nodes, relationships: [] } };
+      const side = !pin ? mode : mode === 'radial' || mode === 'both' ? (pin.dx < 0 ? 'right-to-left' : 'left-to-right') : mode === 'columns' || mode === 'timeline' ? 'thread' : mode;
+      const trusted = new Map(nodes.map((n) => [n.id, sizes.get(n.id)]));
+      const r = layoutValidatedDocument(doc, side === 'radial' ? { type: 'radial', trustedSizes: trusted } : { type: 'tree', direction: side, trustedSizes: trusted });
+      if (!r.ok) return auto;
+      let sx = 0, sy = 0;
+      if (pin) { const parent = nodesById[byId.get(rootId).parentId], own = r.layout.nodesById[rootId]; sx = parent.x + pin.dx - own.x; sy = parent.y + pin.dy - own.y; }
+      for (const n of nodes) { const p = r.layout.nodesById[n.id]; nodesById[n.id] = { ...p, x: p.x + sx, y: p.y + sy, depth: full.depthById.get(n.id) }; }
+      for (const e of r.layout.structuralEdges) edges.set(e.childId, { ...e, ...(side === 'thread' && mode !== 'thread' ? { route: 'thread' } : {}), from: { x: e.from.x + sx, y: e.from.y + sy }, to: { x: e.to.x + sx, y: e.to.y + sy } });
+      if (pin) {
+        const parentId = byId.get(rootId).parentId, a = nodesById[parentId], b = nodesById[rootId];
+        let from, to;
+        if (threaded) { from = { x: a.x + 14, y: a.y + a.height }; to = b.x === a.x ? { x: b.x + 14, y: b.y } : { x: b.x, y: b.y + b.height / 2 }; if (b.y < a.y + a.height) { from = { x: a.x + (b.x < a.x ? 0 : a.width), y: a.y + a.height / 2 }; to = { x: b.x + (b.x < a.x ? b.width : 0), y: b.y + b.height / 2 }; } }
+        else if (horizontal) { const left = b.x + b.width / 2 < a.x + a.width / 2; from = { x: a.x + (left ? 0 : a.width), y: a.y + a.height / 2 }; to = { x: b.x + (left ? b.width : 0), y: b.y + b.height / 2 }; }
+        else { const up = b.y < a.y; from = { x: a.x + a.width / 2, y: a.y + (up ? 0 : a.height) }; to = { x: b.x + b.width / 2, y: b.y + (up ? b.height : 0) }; }
+        edges.set(rootId, { parentId, childId: rootId, from, to, ...(threaded && mode !== 'thread' && b.y >= a.y + a.height ? { route: 'thread' } : {}) });
+      }
+    }
+    const all = Object.values(nodesById), m = 24, minX = Math.min(...all.map((n) => n.x)) - m, minY = Math.min(...all.map((n) => n.y)) - m;
+    const bounds = { x: minX, y: minY, width: Math.max(...all.map((n) => n.x + n.width)) + m - minX, height: Math.max(...all.map((n) => n.y + n.height)) + m - minY };
+    return { ...auto, nodesById, structuralEdges: full.preorder.filter((id) => edges.has(id)).map((id) => edges.get(id)), bounds };
+  }
+  function setPins(next) { pins.clear(); for (const [id, at] of next) pins.set(id, at); relayout(false); }
   let metaVersion = 0, linkCache = null, linkEpoch = 0;
   function track(result) { if (result.ok && result.changed) { order.push({ t: 'tree' }); redoOrder.length = 0; } return result; }
   function meta(mutate) { const before = snap(); mutate(); order.push({ t: 'meta', before }); redoOrder.length = 0; metaVersion += 1; return { ok: true, changed: true }; }
@@ -110,7 +145,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     },
     unfoldAll() { folded.clear(); relayout(true); },
     setLayout(value) {
-      if (!['left-to-right', 'right-to-left', 'top-to-bottom', 'bottom-to-top', 'radial', 'thread'].includes(value)) return false;
+      if (!['left-to-right', 'right-to-left', 'top-to-bottom', 'bottom-to-top', 'radial', 'thread', 'both', 'columns', 'timeline'].includes(value)) return false;
       mode = value; relayout(false); return true;
     },
     beginEdit() {
@@ -154,9 +189,26 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       folded.delete(parentId); order.push({ t: 'tree', n: added }); redoOrder.length = 0;
       const done = accept(result, true, true); selectedId = parentId; return { ...done, added };
     },
+    get placedIds() { return [...pins.keys()].filter((id) => layout.nodesById[id]); },
+    isPlaced(id) { return pins.has(id); },
+    get placements() { return [...pins]; },
+    set placements(list) { pins.clear(); for (const [id, at] of list) if (Number.isFinite(at?.dx) && Number.isFinite(at?.dy)) pins.set(id, { dx: at.dx, dy: at.dy }); relayout(false); },
+    place(id, x, y) { // one Undo step
+      const node = current.document.nodes.find((n) => n.id === id), parent = node && layout.nodesById[node.parentId];
+      if (!parent) return;
+      const before = new Map(pins); pins.set(id, { dx: x - parent.x, dy: y - parent.y }); order.push({ t: 'pins', before }); redoOrder.length = 0; selectedId = id; relayout(false);
+      // The parent can shift once this topic leaves the tidy layout; measure again so it lands exactly where it was let go.
+      const after = layout.nodesById[node.parentId];
+      if (after.x !== parent.x || after.y !== parent.y) { pins.set(id, { dx: x - after.x, dy: y - after.y }); relayout(false); }
+    },
+    unplace(id) { // tidy one topic, or all of them; one Undo step
+      if (id ? !pins.has(id) : !pins.size) return;
+      const before = new Map(pins); if (id) pins.delete(id); else pins.clear(); order.push({ t: 'pins', before }); redoOrder.length = 0; relayout(false);
+    },
     moveTopic(nodeId, parentId, index) { // one Undo step; used by drag to move and the Alt+arrow keys
-      folded.delete(parentId);
+      folded.delete(parentId); const spot = pins.get(nodeId); pins.delete(nodeId);
       const result = track(accept(history.execute({ type: 'node.reparent', nodeId, parentId, index }), true, true));
+      if (spot) { if (result.ok && result.changed) order[order.length - 1].spot = [nodeId, spot]; else { pins.set(nodeId, spot); relayout(true); } }
       if (result.ok) selectedId = nodeId;
       return result;
     },
@@ -170,13 +222,15 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     undo() {
       const top = order.pop(); if (!top) return { ok: true, changed: false, document: history.getDocument() };
       redoOrder.push(top);
-      if (top.t === 'tree') { for (let i = 1; i < (top.n ?? 1); i += 1) history.undo(); return accept(history.undo()); }
+      if (top.t === 'pins') { top.after = new Map(pins); setPins(top.before); return { ok: true, changed: true, document: history.getDocument() }; }
+      if (top.t === 'tree') { if (top.spot) pins.set(...top.spot); for (let i = 1; i < (top.n ?? 1); i += 1) history.undo(); return accept(history.undo()); }
       top.after = snap(); restore(top.before); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
     },
     redo() {
       const top = redoOrder.pop(); if (!top) return { ok: true, changed: false, document: history.getDocument() };
       order.push(top);
-      if (top.t === 'tree') { for (let i = 1; i < (top.n ?? 1); i += 1) history.redo(); return accept(history.redo()); }
+      if (top.t === 'pins') { setPins(top.after); return { ok: true, changed: true, document: history.getDocument() }; }
+      if (top.t === 'tree') { if (top.spot) pins.delete(top.spot[0]); for (let i = 1; i < (top.n ?? 1); i += 1) history.redo(); return accept(history.redo()); }
       restore(top.after); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
     },
     kindOf(id) { return sidecar.items.get(id)?.kind ?? 'idea'; }, // no allocation: the map draw asks this for every visible topic

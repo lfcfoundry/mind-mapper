@@ -303,3 +303,14 @@ test("thread layout: a run of single children stays in one column and forks step
   assert.deepEqual(Object.values(wide.nodesById).map((n) => n.x), [0, 30, 30, 30]);
   assert.equal(wide.structuralEdges.length, 3);
 });
+
+test("both sides, columns and timeline: every topic is placed once and topics do not overlap", () => {
+  for (const direction of ["both", "columns", "timeline"]) for (const [size, shape] of [[1, "mixed"], [40, "mixed"], [30, "wide"], [20, "deep"]]) {
+    const layout = run(generatedTree(size, shape), "tree", direction), all = Object.values(layout.nodesById);
+    assert.equal(all.length, size); assert.equal(layout.structuralEdges.length, size - 1);
+    for (let i = 0; i < all.length; i += 1) for (let j = i + 1; j < all.length; j += 1) {
+      const a = all[i], b = all[j];
+      assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `${direction} ${shape} ${a.id} over ${b.id}`);
+    }
+  }
+});

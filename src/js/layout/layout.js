@@ -219,6 +219,77 @@ function geometryIsFinite(nodesById, preorder, edges, bounds) {
   return [bounds.x, bounds.y, bounds.width, bounds.height].every(finite);
 }
 
+// "both", "columns" and "timeline" are built from blocks: each main branch is laid out on its own, then set in place.
+export const COMPOSED = Object.freeze(["both", "columns", "timeline"]);
+function branchTree(tree, rootId, childrenById = tree.childrenById) {
+  const preorder = [], depthById = new Map([[rootId, 0]]), stack = [rootId];
+  while (stack.length) {
+    const id = stack.pop(), kids = childrenById.get(id);
+    preorder.push(id);
+    for (let i = kids.length - 1; i >= 0; i -= 1) { depthById.set(kids[i], depthById.get(id) + 1); stack.push(kids[i]); }
+  }
+  return { preorder, childrenById, depthById };
+}
+function* composedLayoutSteps(tree, dimensions, direction, options, due) {
+  const rootId = tree.preorder[0], mains = tree.childrenById.get(rootId), rootSize = dimensions.get(rootId);
+  const nodesById = {}, edges = new Map();
+  const place = (laid, mapY = (y) => y, dx = 0, dy = 0, extra = {}) => {
+    for (const [id, n] of Object.entries(laid.nodesById)) if (id !== rootId) nodesById[id] = { ...n, x: n.x + dx, y: mapY(n.y, n.height) + dy, depth: tree.depthById.get(id) };
+    for (const e of laid.structuralEdges) edges.set(e.childId, { ...e, ...extra, from: { x: e.from.x + dx, y: mapY(e.from.y, 0) + dy }, to: { x: e.to.x + dx, y: mapY(e.to.y, 0) + dy } });
+  };
+  if (direction === "both") {
+    // The first branches go right until they hold half of all the line ends; the rest go left.
+    const ends = mains.map((id) => branchTree(tree, id).preorder.filter((n) => !tree.childrenById.get(n).length).length);
+    const total = ends.reduce((a, b) => a + b, 0);
+    let split = 0, sum = 0;
+    while (split < mains.length && sum < total / 2) { sum += ends[split]; split += 1; }
+    nodesById[rootId] = { id: rootId, x: -rootSize.width / 2, y: -rootSize.height / 2, width: rootSize.width, height: rootSize.height, depth: 0 };
+    for (const [side, list] of [["left-to-right", mains.slice(0, split)], ["right-to-left", mains.slice(split)]]) {
+      if (!list.length) continue;
+      const half = branchTree(tree, rootId, new Map(tree.childrenById).set(rootId, list));
+      const laid = yield* directionalLayoutSteps(half, dimensions, side, options, due);
+      if (!laid.ok) return laid;
+      nodesById[rootId] = { ...laid.layout.nodesById[rootId], depth: 0 };
+      place(laid.layout);
+    }
+  } else {
+    const blocks = [];
+    for (const id of mains) {
+      const laid = yield* threadLayoutSteps(branchTree(tree, id), dimensions, options, due);
+      if (!laid.ok) return laid;
+      blocks.push({ id, laid: laid.layout, width: laid.layout.bounds.width - options.margin * 2 });
+    }
+    if (direction === "columns") {
+      const gap = 28, wide = blocks.reduce((w, b) => w + b.width, 0) + gap * Math.max(0, blocks.length - 1);
+      nodesById[rootId] = { id: rootId, x: -rootSize.width / 2, y: -rootSize.height - 56, width: rootSize.width, height: rootSize.height, depth: 0 };
+      let x = -wide / 2;
+      for (const b of blocks) {
+        place(b.laid, undefined, x, 0, { route: "thread" });
+        const top = nodesById[b.id];
+        edges.set(b.id, { parentId: rootId, childId: b.id, route: "bus", from: { x: 0, y: -56 }, to: { x: top.x + Math.min(40, top.width / 2), y: top.y } });
+        x += b.width + gap;
+      }
+    } else {
+      // A line through time or steps: branches take turns above and below it, in order from left to right.
+      nodesById[rootId] = { id: rootId, x: -rootSize.width, y: -rootSize.height / 2, width: rootSize.width, height: rootSize.height, depth: 0 };
+      const free = [40, 40];
+      let stem = 0;
+      blocks.forEach((b, i) => {
+        const up = i % 2, x = Math.max(free[up], stem);
+        place(b.laid, up ? (y, h) => -36 - y - h : (y) => y + 36, x, 0, { route: "thread" });
+        const first = nodesById[b.id];
+        edges.set(b.id, { parentId: rootId, childId: b.id, route: "spine", from: { x: 0, y: 0 }, to: { x: x + 14, y: up ? first.y + first.height : first.y } });
+        free[up] = x + b.width + 24;
+        stem = x + Math.min(b.width, 200) / 2 + 24;
+      });
+    }
+  }
+  const structuralEdges = tree.preorder.filter((id) => edges.has(id)).map((id) => edges.get(id));
+  const bounds = getBounds(nodesById, tree.preorder, options.margin);
+  if (!geometryIsFinite(nodesById, tree.preorder, structuralEdges, bounds)) return failure([error("GEOMETRY_NOT_FINITE", "Layout produced non-finite geometry.")]);
+  return { ok: true, layout: { type: "tree", direction, options, nodesById, structuralEdges, bounds, warnings: [] } };
+}
+
 // "thread": the map grows downward. A run of single children stays in one column; it steps right only under the center or where it forks.
 function* threadLayoutSteps(tree, dimensions, options, due) {
   const xById = new Map([[tree.preorder[0], 0]]), yById = new Map();
@@ -247,6 +318,7 @@ function* threadLayoutSteps(tree, dimensions, options, due) {
 
 function* directionalLayoutSteps(tree, dimensions, direction, options, due) {
   if (direction === "thread") return yield* threadLayoutSteps(tree, dimensions, options, due);
+  if (COMPOSED.includes(direction)) return yield* composedLayoutSteps(tree, dimensions, direction, options, due);
   const horizontal = direction === "left-to-right" || direction === "right-to-left";
   let ticks = 0;
   const spans = new Map();
@@ -538,7 +610,7 @@ export function layoutValidatedDocument(document, configuration) {
   let direction = null;
   if (type === "tree") {
     direction = configuration.direction === undefined ? "left-to-right" : configuration.direction;
-    if (!["left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top", "thread"].includes(direction)) {
+    if (!["left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top", "thread", "both", "columns", "timeline"].includes(direction)) {
       return failure([error("LAYOUT_DIRECTION_INVALID", "Tree direction is not supported.", { direction })]);
     }
   } else if (configuration.direction !== undefined) {
