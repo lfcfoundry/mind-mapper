@@ -312,3 +312,7 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 .line-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 #line-ok { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
 #line-ok:hover:enabled { background: var(--accent); }
+#twin-dialog { width: min(380px, calc(100vw - 24px)); }
+#twin-dialog button[hidden] { display: none; }
+#twin-use { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
+#twin-use:hover:enabled { background: var(--accent); }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.32.1 (2026.12.23)
+- Fixed: with the map open in two tabs, one could write over the other. The second tab now says it is open elsewhere and waits.
+
 ## 0.32.0 (2026.12.23)
 - Better: dotted lines go around topics instead of through or under them.
 - Changed: a plain dotted line no longer says "related".

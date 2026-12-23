@@ -72,8 +72,12 @@ const diagContext = () => ({ Browser: navigator.userAgent, 'Screen pixel ratio':
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 $('speed-report').onclick = () => { download(`mind-mapper-speed-${stamp()}.txt`, diag.speedReport(diagContext())); announce('Speed report downloaded.'); };
 $('error-log').onclick = () => { download(`mind-mapper-errors-${stamp()}.txt`, diag.errorLog(diagContext())); announce(`Error log downloaded (${diag.errorCount} errors).`); };
+// One tab at a time owns the saved copy. 'wait' until the browser says which; a second tab is 'twin': it shows a notice, takes no edits and saves nothing.
+let tab = 'wait';
 function flushAutosave() {
   if (saveTimer === null) return;
+  if (tab === 'twin') return;
+  if (tab === 'wait') { clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 150); return; }
   clearTimeout(saveTimer); saveTimer = null;
   const revisionNow = documentRevision;
   const result = diag.time('autosave', () => persistAutosave(storage, bigStore, editor.model));
@@ -102,7 +106,8 @@ function replaceMap(loaded, message, built) {
   const revisionNow = documentRevision;
   const big = loaded.document.document.nodes.length >= 2000; // big maps: draw first, write the saved copy in the next task
   const saveNow = async () => {
-    if (documentRevision !== revisionNow) return; // an edit or a newer map came first; its own autosave covers it
+    if (documentRevision !== revisionNow || tab === 'twin') return; // an edit or a newer map came first; its own autosave covers it
+    if (tab === 'wait') { setTimeout(saveNow, 150); return; }
     let saved = false;
     try {
       const result = big ? await persistAutosaveAsync(storage, bigStore, loaded.model, () => { if (documentRevision !== revisionNow) throw new Error('stale'); return nextTask(); }) : persistAutosave(storage, bigStore, loaded.model);
@@ -944,3 +949,28 @@ ready = true; placeMoreMenu(); fitColumn(); addEventListener('resize', () => { p
 if (location.hash === '#test-hooks') window.__mm = { get editor() { return editor; }, get view() { return view; }, get glide() { return glide; }, get calm() { return calm; } }; // lets the browser checks find topics on the canvas; does nothing otherwise
 // A map too big for the small box is restored from the large database once the page is ready (only if nothing has been changed meanwhile).
 if (!restored && bigStore) { const revisionAtStart = documentRevision; readAutosaveAny(storage, bigStore, nextTask).then((found) => { if (found?.ok && documentRevision === revisionAtStart && !dirty && !editor.editing) { replaceMap(found, 'Restored your last map from this browser.'); } }, () => {}); }
+
+// ---- Two tabs: only one is in charge of the map saved in this browser (TabGuard from JS-modules).
+function lockOut() {
+  if (editor.editing) $('editor').requestSubmit(); // keep what was being typed on a topic
+  if (saveTimer !== null && tab === 'lead') flushAutosave(); // the last change is stored before this tab goes quiet
+  tab = 'twin'; clearTimeout(saveTimer);
+  const unsaved = dirty && /fail|unavailable/.test($('save-note').textContent); // nothing but this tab holds those changes
+  for (const d of document.querySelectorAll('dialog[open]')) if (d.id !== 'twin-dialog') d.close();
+  $('twin-say').textContent = 'This map is open in another tab. This tab is paused so neither one can write over the other. Carry on there, or use this tab instead.';
+  $('twin-save').hidden = !unsaved;
+  if (!$('twin-dialog').open) $('twin-dialog').showModal();
+}
+const twinGuard = TabGuard.start({
+  name: 'mind-mapper-open', backForwardCache: true,
+  onClaimed: () => { if (tab === 'wait') tab = 'lead'; },
+  onUnavailable: () => { tab = 'lead'; },
+  onTwin: lockOut,
+  onFree: () => { $('twin-say').textContent = 'The other tab is closed. Press Use this tab to carry on with the latest saved map.'; },
+  onTakeOver: () => { $('twin-say').textContent = 'Opening the latest saved map…'; setTimeout(() => location.reload(), 600); }, // the other tab gets a moment to finish storing
+});
+if (!twinGuard.supported) tab = 'lead';
+$('twin-use').onclick = () => twinGuard.takeOver();
+$('twin-save').onclick = () => $('save').click();
+$('twin-dialog').addEventListener('cancel', (event) => event.preventDefault());
+$('twin-dialog').addEventListener('close', () => { if (tab === 'twin') $('twin-dialog').showModal(); });
