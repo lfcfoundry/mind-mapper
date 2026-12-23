@@ -183,7 +183,8 @@ button.mini { padding: 2px 8px; min-height: 28px; font-size: 12px; margin-left: 
 .fold-mark:hover, .fold-mark:focus-visible { background: var(--accent-surface); }
 /* Undo note after a delete */
 #undo-note { position: absolute; left: 8px; right: 8px; margin-inline: auto; width: max-content; max-width: calc(100% - 16px); bottom: 74px; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 14px; background: var(--surface); border: 2px solid var(--accent); border-radius: 8px; font-size: 14px; color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }
-#undo-note[hidden] { display: none; }
+#undo-note[hidden], #undo-note button[hidden] { display: none; }
+#undo-note { flex-wrap: wrap; justify-content: center; row-gap: 4px; }
 #undo-note button { min-height: 32px; font-weight: 700; }
 
 #paste-dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 18px 20px; width: min(480px, calc(100vw - 32px)); }
@@ -229,7 +230,13 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 #idea-angles { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
 #idea-angles button { flex: none; white-space: nowrap; }
 #idea-question[hidden], #idea-angles[hidden] { display: none; }
-#idea-after { margin: 4px 0 0; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.idea-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+#idea-after { flex: 1; min-width: 0; margin: 0; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#idea-new { flex: none; margin-left: auto; min-height: 36px; font-size: 14px; }
+#idea-new[hidden], #idea-cheer[hidden] { display: none; }
+#idea-cheer { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+#idea-cheer span { flex: 1; }
+#idea-cheer button { flex: none; font-size: 12px; min-height: 32px; }
 #app.named #welcome { display: none; }
 /* Computers: the idea bar floats over the bottom of the map (owner's decision, 2026.12.23). The view centers the map in the space above it. */
 @media (min-width: 701px) {
@@ -272,7 +279,7 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
   .view-tabs button { padding-block: 4px; }
   #welcome { display: none !important; }
   .view-pill { left: auto; right: 6px; bottom: 6px; transform: none; width: auto; flex-wrap: nowrap; }
-  .view-pill > :not(#fit) { display: none; }
+  .view-pill > :not(#fit):not(#pick) { display: none; }
   .map-column { height: calc(100dvh - var(--above, 100px)) !important; }
   #idea-bar { padding: 8px; }
   #idea-after { display: none; }
@@ -296,3 +303,19 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 #ex-copy { grid-column: 1 / -1; background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
 #ex-copy:hover:enabled { background: var(--accent); }
 #export-say { min-height: 1.4em; font-size: 13px; }
+#undo-note.move { top: 8px; bottom: auto; } /* a move note sits at the top, away from the topic that just landed */
+#line-dialog { width: min(380px, calc(100vw - 24px)); }
+#line-form label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+#line-form input:not([type=checkbox]), #line-form select { flex: 0 1 60%; min-width: 0; min-height: 40px; font: inherit; }
+#line-form label.line-check { justify-content: flex-start; min-height: 36px; }
+#line-form label[hidden] { display: none; }
+.line-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+#line-ok { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
+#line-ok:hover:enabled { background: var(--accent); }
+#twin-dialog { width: min(380px, calc(100vw - 24px)); }
+#twin-dialog button[hidden] { display: none; }
+#twin-use { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
+#twin-use:hover:enabled { background: var(--accent); }
+#pick-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.pick-ring { position: absolute; border: 3px solid var(--accent); border-radius: 9px; }
+.pick-box { position: absolute; border: 2px dashed var(--accent); }

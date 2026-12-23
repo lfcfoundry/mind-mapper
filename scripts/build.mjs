@@ -24,6 +24,9 @@ function replaceExactlyOnce(source, marker, value) {
   return source.slice(0, first) + value + source.slice(first + marker.length);
 }
 
+// tab-guard (JS-modules, vendored unchanged) runs ahead of the app and keeps one tab in charge of the saved copy.
+const tabGuard = "/* tab-guard 2.0.0, Copyright (c) 2026 LFC Foundry, MIT */\n" + (await readFile(resolve(projectRoot, "vendor/tab-guard/tab-guard.js"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, ""); // its long header holds web addresses, which the built file may not
+
 const cssVars = (tokens) => Object.entries(tokens).map(([role, value]) =>
   `  --${role.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())}: ${value};`).join('\n');
 const tokenCss = ':root {\n' + cssVars(VISUAL_TOKENS) + '\n}\n:root[data-theme=dark] {\n' + cssVars(DARK_TOKENS) + '\n}';
@@ -31,7 +34,7 @@ const themedCss = replaceExactlyOnce(css, '/*__VISUAL_TOKENS__*/', tokenCss);
 const html = replaceExactlyOnce(
   replaceExactlyOnce(template, "/*__APP_CSS__*/", themedCss.replace(/<\/style/gi, "<\\/style")),
   "/*__APP_JS__*/",
-  js.replace(/<\/script/gi, "<\\/script"),
+  (tabGuard + "\n" + js).replace(/<\/script/gi, "<\\/script"),
 );
 
 await mkdir(dirname(outputPath), { recursive: true });

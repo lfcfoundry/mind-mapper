@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.33.0 (2026.12.23)
+- New: pick several topics (Shift-click, Shift-drag a box, or "Pick several") and move or drop them together.
+
+## 0.32.1 (2026.12.23)
+- Fixed: with the map open in two tabs, one could write over the other. The second tab now says it is open elsewhere and waits.
+
+## 0.32.0 (2026.12.23)
+- Better: dotted lines go around topics instead of through or under them.
+- Changed: a plain dotted line no longer says "related".
+- New: tap a line to give it words, a style, thickness and color, for one line or every dotted line on the map.
+
+## 0.31.0 (2026.12.23)
+- Better: drop a topic anywhere on another to move it there, then keep it or switch to a dotted line with one tap.
+- Better: a dotted line between topics stacked one above the other loops out to the side, so you can see it.
+
+## 0.30.0 (2026.12.23)
+- Better: "Stuck?" first turns your own idea around, then takes you to another branch.
+- New: a "New chain" button starts a fresh run of ideas from the center while you type.
+- New: one quiet line of encouragement at your first long pause, with a way to turn it off.
+
 ## 0.29.1 (2026.12.23)
 - New: "Just what's on screen" for PNG and SVG pictures, at the zoom and position you see.
 - Removed for now: the LFCP table export. The app file is much smaller. The other exports stay.

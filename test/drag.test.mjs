@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dropTarget, keyboardMove } from '../src/js/browser/drag.js';
+import { routeLink } from '../src/js/browser/route.js';
 import { createEditor } from '../src/js/browser/controller.js';
 import { parseAnyMap } from '../src/js/model/v2.js';
 
@@ -12,12 +13,13 @@ const box = (x, y) => ({ x, y, width: 100, height: 40 });
 const layout = { nodesById: { r: box(0, 100), a: box(200, 0), b: box(200, 100), c: box(200, 200), a1: box(400, 0) } };
 const nodes = map().document.nodes;
 
-test('middle of a topic drops as its last child; edge bands drop before or after', () => {
+test('anywhere on a topic drops as its last child; the gap beside it drops before or after', () => {
   const mid = dropTarget(layout, nodes, 'c', { x: 250, y: 120 });
   assert.deepEqual([mid.kind, mid.parentId, mid.index], ['child', 'b', 0]);
-  const top = dropTarget(layout, nodes, 'c', { x: 250, y: 103 });
+  assert.equal(dropTarget(layout, nodes, 'c', { x: 250, y: 103 }).kind, 'child');
+  const top = dropTarget(layout, nodes, 'c', { x: 250, y: 94 });
   assert.deepEqual([top.kind, top.parentId, top.index], ['before', 'r', 1]);
-  const bottom = dropTarget(layout, nodes, 'c', { x: 250, y: 137 });
+  const bottom = dropTarget(layout, nodes, 'c', { x: 250, y: 146 });
   assert.equal(bottom.kind, 'after'); assert.equal(bottom.index, 2);
   assert.ok(bottom.line.y1 > 140);
 });
@@ -28,8 +30,9 @@ test('cannot drop on itself, on its own branch, or move the center topic', () =>
   assert.equal(dropTarget(layout, nodes, 'a', { x: 900, y: 900 }), null);
 });
 test('dropping where it already is is a no-op', () => {
-  assert.equal(dropTarget(layout, nodes, 'b', { x: 250, y: 37 }).noop, true); // just below A is where B already is
-  assert.equal(dropTarget(layout, nodes, 'b', { x: 250, y: 237 }).noop, false);
+  assert.equal(dropTarget(layout, nodes, 'b', { x: 250, y: 46 }).noop, true); // just below A is where B already is
+  assert.equal(dropTarget(layout, nodes, 'b', { x: 250, y: 246 }).noop, false);
+  assert.equal(dropTarget(layout, nodes, 'b', { x: 50, y: 120 }).noop, true); // onto the parent it already has
 });
 test('moveTopic is one Undo step and Undo restores the old place', () => {
   const e = make();
@@ -51,4 +54,20 @@ test('keyboard steps', () => {
   assert.deepEqual(keyboardMove(nodes, 'a1', 'out'), { parentId: 'r', index: 1 });
   assert.equal(keyboardMove(nodes, 'a', 'out'), null);
   assert.equal(keyboardMove(nodes, 'r', 'later'), null);
+});
+
+test('a dotted line goes around the topics in its way, and its look survives save and reopen', () => {
+  const nodesById = { a: box(0, 0), m: box(0, 80), b: box(0, 160) };
+  const path = routeLink(nodesById, 'a', 'b');
+  for (let i = 1; i < path.length; i += 1) for (let t = 0; t <= 1; t += .02) {
+    const x = path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t, y = path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t;
+    assert.ok(!(x > 0 && x < 100 && y > 80 && y < 120), `through the middle topic at ${x},${y}`);
+  }
+  const e = make(), id = e.addLink('a', 'c', 'related').id;
+  assert.ok(e.setLine(id, { text: 'needs', dash: 1, weight: 1, color: 2 }, true).ok);
+  const again = parseAnyMap(JSON.stringify(e.model)); assert.ok(again.ok);
+  const back = createEditor(again.document, (t) => t.length * 7, () => 'z', { trustCandidate: true }, again.sidecar);
+  assert.deepEqual([back.crossLinks[0].id, back.crossLinks[0].label, back.crossLinks[0].style], [id, 'needs', { dash: 1, weight: 1, color: 2, all: 1 }]);
+  e.addLink('b', 'c', 'related'); assert.equal(e.crossLinks[1].label, 'needs');
+  e.undo(); e.undo(); assert.equal(e.crossLinks[0].style, undefined);
 });

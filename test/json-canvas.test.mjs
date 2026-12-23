@@ -23,7 +23,7 @@ test('branches are plain lines, typed links are arrows with words', () => {
   const c = JSON.parse(toJsonCanvas(model(), layout()).text); const e = (id) => c.edges.find((x) => x.id === id);
   assert.deepEqual([e('l1').fromSide, e('l1').toSide, e('l1').toEnd, e('l1').label], ['right', 'left', 'none', undefined]);
   assert.equal(e('l3').label, 'supports: p. 3'); assert.equal(e('l3').toEnd, undefined);
-  assert.deepEqual([e('l4').label, e('l4').toEnd], ['related to', 'none']);
+  assert.deepEqual([e('l4').label, e('l4').toEnd], [undefined, 'none']);
   assert.equal(JSON.parse(toJsonCanvas(model(), layout('top-to-bottom')).text).edges[0].fromSide, 'bottom');
 });
 test('links with a missing end are skipped and counted; bad input is a plain error', () => {
