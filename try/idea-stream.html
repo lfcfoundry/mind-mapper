@@ -36,6 +36,7 @@ input{flex:1;min-width:0;font:inherit;font-size:17px;padding:0 12px;min-height:4
 input:focus{outline:none;border-color:var(--accent)}
 #q{font-size:16px;font-weight:600;padding:2px 0 6px}
 #stuck.nudge{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent)}
+#angles{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px}#angles[hidden]{display:none}#angles button{white-space:nowrap}
 #add{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:700}
 @media (prefers-reduced-motion:reduce){#world,.n,path{transition:none}}
 </style>
@@ -43,7 +44,7 @@ input:focus{outline:none;border-color:var(--accent)}
 <body>
 <header><b id="count">Test page</b><button id="undo" type="button">Undo</button><button id="all" type="button">See all</button><button id="new" type="button">Start over</button></header>
 <main id="stage"><div id="world"><svg id="lines"></svg></div><div id="hint"></div><div id="trash">Drop here to remove</div></main>
-<form id="f" autocomplete="off"><div id="q" role="status" hidden></div><div id="under"></div><div class="row"><input id="t" enterkeyhint="send" maxlength="120" aria-label="Your idea"><button id="stuck" type="button">Stuck?</button><button id="add">Add</button></div></form>
+<form id="f" autocomplete="off"><div id="q" role="status" hidden></div><div id="angles" aria-label="Starting angles" hidden></div><div id="under"></div><div class="row"><input id="t" enterkeyhint="send" maxlength="120" aria-label="Your idea"><button id="stuck" type="button">Stuck?</button><button id="add">Add</button></div></form>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), COLORS={l:['#2563a8','#1f7a4d','#b45f06','#7b3fa0','#a8326b','#0f7a86'],d:['#6aa8f0','#5fcf93','#f0a14d','#c394ea','#ee7fb4','#52c9d6']};
@@ -88,6 +89,8 @@ function render(from){
  else if(S.title){const t=document.createElement('span');t.append(a?'Next idea follows ':'Starting a new thread from ');const b=document.createElement('b');b.textContent=a?a.label:S.title;t.append(b);$('under').append(t);
   if(a){for(const[id,txt]of[['back','New thread'],['ren','Rename']]){const x=document.createElement('button');x.type='button';x.id=id;x.textContent=txt;$('under').append(x)}}}
  $('t').placeholder=S.title?'Next idea, then Enter':'What is the map about?';
+ const used=new Set(kids(0).map(k=>k.label)), free=ANGLES.filter(x=>!used.has(x)), bar=$('angles');bar.hidden=!S.title||!!aim||renaming!==null||!free.length;
+ bar.replaceChildren(...free.map(x=>{const c=document.createElement('button');c.type='button';c.textContent=x;return c}));
  const q=$('q');q.textContent=question;q.hidden=!question;$('stuck').hidden=!S.title;
  camera(shown);
 }
@@ -116,6 +119,9 @@ function rest(){clearTimeout(idle);$('stuck').classList.remove('nudge');idle=set
 $('t').oninput=rest;
 $('stuck').onpointerdown=e=>e.preventDefault();
 $('stuck').onclick=()=>{rest();const a=byId(aim);question=ASK[asked++%ASK.length].replace('X',()=>a?a.label:S.title);render();$('t').focus()};
+const ANGLES=['Who','Where','Cost','What could go wrong','Something wild'];
+$('angles').onpointerdown=e=>e.preventDefault();
+$('angles').onclick=e=>{const c=e.target.closest('button');if(!c)return;remember();const id=S.next++;S.nodes.push({id,parent:0,label:c.textContent});aim=id;question='';asked=0;save();render();$('t').focus()};
 $('add').onpointerdown=e=>e.preventDefault(); // keeps the phone keyboard up
 $('under').onclick=e=>{if(e.target.id==='back'){aim=0;question='';render();$('t').focus()}if(e.target.id==='ren'){renaming=aim;$('t').value=byId(aim).label;render();$('t').focus()}};
 $('undo').onclick=()=>{if(!past.length)return;S=JSON.parse(past.pop());if(!byId(aim))aim=0;renaming=null;save();render()};
