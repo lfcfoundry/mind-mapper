@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.33.0 (2026.12.23)
+- New: pick several topics (Shift-click, Shift-drag a box, or "Pick several") and move or drop them together.
+
 ## 0.32.1 (2026.12.23)
 - Fixed: with the map open in two tabs, one could write over the other. The second tab now says it is open elsewhere and waits.
 

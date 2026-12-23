@@ -279,7 +279,7 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
   .view-tabs button { padding-block: 4px; }
   #welcome { display: none !important; }
   .view-pill { left: auto; right: 6px; bottom: 6px; transform: none; width: auto; flex-wrap: nowrap; }
-  .view-pill > :not(#fit) { display: none; }
+  .view-pill > :not(#fit):not(#pick) { display: none; }
   .map-column { height: calc(100dvh - var(--above, 100px)) !important; }
   #idea-bar { padding: 8px; }
   #idea-after { display: none; }
@@ -316,3 +316,6 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 #twin-dialog button[hidden] { display: none; }
 #twin-use { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
 #twin-use:hover:enabled { background: var(--accent); }
+#pick-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.pick-ring { position: absolute; border: 3px solid var(--accent); border-radius: 9px; }
+.pick-box { position: absolute; border: 2px dashed var(--accent); }

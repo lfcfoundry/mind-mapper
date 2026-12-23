@@ -127,6 +127,7 @@ If a feature request appears to conflict with this standard, explain the conflic
 - On computers the typing bar may be moved or hidden; the browser remembers it. On phones it stays under the map.
 - Paste a list shows the resulting levels beside the text before anything is added.
 - 0.28.1: on phones the page header, welcome card and zoom controls (except Fit map) are not shown, so the map and the typing box fill the screen. The desktop bar has a small drag handle and no title row.
+- 0.33.0: picked topics carry an accent ring (not part of pictures); "Pick several" sits beside Fit map.
 - 0.32.0: typed and dotted lines route around topics with rounded bends; plain dotted lines carry no word; per-line or map-wide words, style, thickness and palette color. This replaces the 0.31.0 side loop.
 - 0.31.0: a drop on a topic moves the dragged topic under it; a short note offers Undo or a dotted line instead; a dotted line between stacked topics loops to the side. The idea bar gains "New chain" and one quiet line at a long pause.
 - 0.29.1: the LFCP table choice is out of the Export dialog for now. The dialog gains "Just what's on screen", for pictures only; it matches the screen without the selection ring or buttons.

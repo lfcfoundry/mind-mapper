@@ -312,7 +312,7 @@ function placePins() {
 $('tidy-one').onclick = () => { editor.unplace(editor.selectedId); announce('Tidied. Ctrl+Z undoes it.'); markChanged(); update(); };
 $('tidy-all').onclick = () => { editor.unplace(); announce('All tidied. Ctrl+Z undoes it.'); markChanged(); update(); };
 function afterDraw() {
-  placePins(); placeFoldMarks(); positionEditor(); diag.markFirstDraw();
+  placePins(); placeFoldMarks(); placePicks(); positionEditor(); diag.markFirstDraw();
   $('zoom-label').textContent = `${view.scale < .1 ? (view.scale * 100).toPrecision(2) : Math.round(view.scale * 100)}%`;
   $('view-hint').hidden = view.scale >= 1 || (studio && studio.view !== 'map');
 }
@@ -611,12 +611,13 @@ function deleteBranch() {
 const UNDO_NOTE_LIMIT = 20; let undoNoteTimer = 0;
 let dotted = null; // the move just made, which can be swapped for a dotted line while nothing else has changed
 function showUndoNote(text, move = null) {
-  const note = $('undo-note'); dotted = move; $('undo-note-link').hidden = !move; note.classList.toggle('move', !!move); note.querySelector('span').textContent = text; note.hidden = false; clearTimeout(undoNoteTimer); undoNoteTimer = setTimeout(() => { note.hidden = true; }, 10000);
+  const note = $('undo-note'); dotted = move; $('undo-note-link').hidden = !move; note.classList.toggle('move', !!move); $('undo-note-link').textContent = move?.pairs?.length > 1 ? 'Keep old parents, add dotted lines' : 'Keep old parent, add dotted line'; note.querySelector('span').textContent = text; note.hidden = false; clearTimeout(undoNoteTimer); undoNoteTimer = setTimeout(() => { note.hidden = true; }, 10000);
 }
 $('undo-note-link').onclick = () => {
   const move = dotted; $('undo-note').hidden = true; clearTimeout(undoNoteTimer); canvas.focus({ preventScroll: true });
   if (!move || editor.studioVersion !== move.doc) { announce('The map has changed since that move. Use Undo.'); return; }
   if (!action('undo')?.ok) return;
+  if (move.pairs) { editor.addLinks(move.pairs); markChanged(); update(); announce('Kept the old parents and added dotted lines. Ctrl+Z removes the lines.'); return; }
   if (!editor.crossLinks.some((l) => (l.from === move.from && l.to === move.to) || (l.from === move.to && l.to === move.from))) { const link = editor.addLink(move.from, move.to, 'related'); if (!link.ok) { flash(link.error.message); return; } }
   editor.select(move.from); markChanged(); update(); reveal(); announce('Kept the old parent and added a dotted line. Ctrl+Z removes the line.');
 };
@@ -647,6 +648,7 @@ $('app').addEventListener('keydown', (event) => {
     event.preventDefault(); action(event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo'); return;
   }
   if (event.key === 'Escape' && gesture?.drag) { event.preventDefault(); endDrag(false); return; }
+  if (event.key === 'Escape' && clearPicks()) { event.preventDefault(); announce('No topics picked.'); return; }
   if (!(event.target === canvas || event.target.closest('#outline'))) return;
   if (event.altKey && !event.ctrlKey && !event.metaKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
     event.preventDefault(); keyMove({ ArrowUp: 'earlier', ArrowDown: 'later', ArrowLeft: 'out', ArrowRight: 'in' }[event.key]); return;
@@ -725,6 +727,7 @@ canvas.onpointerdown = (event) => {
   if (pointers.size === 1) {
     const cand = hitTest(editor.layout, local(event), view), isRoot = cand === editor.rootId;
     gesture = { start: local(event), base: { ...view }, moved: false, pinch: false, cand: cand && !isRoot ? cand : null, touch: event.pointerType !== 'mouse', drag: null, timer: 0 };
+    if (event.shiftKey && !cand) gesture.box = { start: gesture.start, end: gesture.start };
     if (gesture.cand && gesture.touch) { const g = gesture; g.timer = setTimeout(() => { g.timer = 0; if (gesture === g && !g.moved && !g.pinch) { navigator.vibrate?.(12); startDrag(g, g.start); } }, 380); } // phones: press and hold to pick a topic up
   }
   if (pointers.size === 2) { if (gesture?.timer) clearTimeout(gesture.timer); if (gesture?.drag) endDrag(false); const info = pair(); gesture = { ...gesture, cand: null, drag: null, pinch: true, base: { ...view }, ...info }; }
@@ -737,6 +740,7 @@ canvas.onpointermove = (event) => {
   } else if (!gesture.pinch) {
     const dx = point.x - gesture.start.x, dy = point.y - gesture.start.y;
     if (gesture.drag) { moveDrag(point); return; }
+    if (gesture.box) { gesture.box.end = point; if (Math.hypot(dx, dy) > 8) gesture.moved = true; invalidate(); return; }
     if (Math.hypot(dx, dy) > 8) { gesture.moved = true; if (gesture.timer) { clearTimeout(gesture.timer); gesture.timer = 0; } }
     if (gesture.moved && gesture.cand && !gesture.touch) { startDrag(gesture, point); return; } // mouse: dragging a topic moves it; dragging empty space still pans
     if (gesture.moved) { view = pan(gesture.base, dx, dy); invalidate(); }
@@ -748,11 +752,53 @@ function dragParts() {
   if (!dragLayer) { dragLayer = $('drag-layer'); dragLayer.innerHTML = '<div class="drag-ghost"></div><div class="drop-mark"></div>'; }
   return { ghost: dragLayer.children[0], mark: dragLayer.children[1] };
 }
+// ---- Picking several topics: Shift or Ctrl and click, Shift and drag a box, or the "Pick several" button (phones too).
+const picked = new Set();
+let picking = false;
+function pickChanged(say = true) {
+  $('pick').textContent = picking ? `Done (${picked.size})` : 'Pick several'; $('pick').setAttribute('aria-pressed', String(picking));
+  if (say) announce(picked.size ? `${picked.size} ${picked.size === 1 ? 'topic' : 'topics'} picked. Drag any of them to move them all.` : 'No topics picked.');
+  invalidate();
+}
+function togglePick(id) { if (picked.has(id)) picked.delete(id); else if (id !== editor.rootId) picked.add(id); pickChanged(); }
+function clearPicks() { if (!picked.size && !picking) return false; picked.clear(); picking = false; pickChanged(false); return true; }
+function placePicks() {
+  const layer = $('pick-layer'), rings = [];
+  for (const id of picked) {
+    const r = editor.layout.nodesById[id]; if (!r) { picked.delete(id); continue; }
+    const a = worldToViewport({ x: r.x, y: r.y }, view), ring = document.createElement('div'); ring.className = 'pick-ring';
+    Object.assign(ring.style, { left: `${a.x - 4}px`, top: `${a.y - 4}px`, width: `${r.width * view.scale + 8}px`, height: `${r.height * view.scale + 8}px` }); rings.push(ring);
+  }
+  if (gesture?.box) { const { start, end } = gesture.box, ring = document.createElement('div'); ring.className = 'pick-box'; Object.assign(ring.style, { left: `${Math.min(start.x, end.x)}px`, top: `${Math.min(start.y, end.y)}px`, width: `${Math.abs(end.x - start.x)}px`, height: `${Math.abs(end.y - start.y)}px` }); rings.push(ring); }
+  layer.replaceChildren(...rings);
+}
+function pickBox({ start, end }) {
+  const a = viewportToWorld({ x: Math.min(start.x, end.x), y: Math.min(start.y, end.y) }, view), b = viewportToWorld({ x: Math.max(start.x, end.x), y: Math.max(start.y, end.y) }, view);
+  for (const [id, r] of Object.entries(editor.layout.nodesById)) if (id !== editor.rootId && r.x < b.x && r.x + r.width > a.x && r.y < b.y && r.y + r.height > a.y) picked.add(id);
+  pickChanged();
+}
+function dropGroup(d) {
+  if (d.free) {
+    const box = editor.layout.nodesById[d.id], dx = d.free.x - box.x, dy = d.free.y - box.y;
+    editor.placeMany(d.ids.map((id) => { const r = editor.layout.nodesById[id]; return [id, r.x + dx, r.y + dy]; }));
+    markChanged(); announce(`Placed ${d.ids.length} topics. Ctrl+Z undoes it.`); update(); return;
+  }
+  const nodes = editor.document.document.nodes, to = d.target.parentId, where = nodes.find((n) => n.id === to).label, was = new Map(nodes.map((n) => [n.id, n.parentId]));
+  const result = editor.moveTopics(d.ids, to);
+  if (!result.ok) { flash(result.error.message); return; }
+  if (!result.changed) { announce('They are already there. Nothing moved.'); return; }
+  clearPicks(); markChanged(); update(); reveal();
+  const n = result.moved.length, short = [...where].length > 30 ? [...where].slice(0, 30).join('') + '…' : where;
+  announce(`Moved ${n} ${n === 1 ? 'topic' : 'topics'} under “${where}”. Ctrl+Z undoes it.`);
+  showUndoNote(`Moved ${n} ${n === 1 ? 'topic' : 'topics'} under “${short}”.`, { pairs: result.moved.map((id) => [id, to]), doc: editor.studioVersion });
+}
 function startDrag(g, point) {
   const box = editor.layout.nodesById[g.cand], held = viewportToWorld(g.start, view);
-  g.drag = { id: g.cand, target: null, free: null, grab: { x: held.x - box.x, y: held.y - box.y } }; g.moved = true; editor.select(g.cand); update();
+  const ids = picked.has(g.cand) ? editor.tops(picked) : null, group = ids && ids.length > 1 ? ids : null;
+  if (!picked.has(g.cand)) clearPicks();
+  g.drag = { id: group && !group.includes(g.cand) ? group[0] : g.cand, ids: group, target: null, free: null, grab: { x: held.x - box.x, y: held.y - box.y } }; g.moved = true; editor.select(g.cand); update();
   const node = editor.document.document.nodes.find((n) => n.id === g.cand), { ghost } = dragParts();
-  ghost.textContent = [...node.label].length > 40 ? [...node.label].slice(0, 40).join('') + '…' : node.label; dragLayer.hidden = false; ghost.hidden = false;
+  ghost.textContent = group ? `${group.length} topics` : [...node.label].length > 40 ? [...node.label].slice(0, 40).join('') + '…' : node.label; dragLayer.hidden = false; ghost.hidden = false;
   announce(`Picked up ${node.label}. Move it over a topic, then let go. Escape cancels.`); moveDrag(point);
 }
 const EDGE = 48, EDGE_SPEED = 10; // dragging a topic near the map edge pans the map toward it, so far-away targets stay reachable
@@ -767,13 +813,19 @@ function moveDrag(point, fromScroll) {
   const { ghost, mark } = dragParts(), d = gesture.drag, vertical = (hit) => /top|bottom/.test(editor.layoutMode) || (/columns|timeline/.test(editor.layoutMode) && hit.parentId === editor.rootId);
   d.point = point; if (!fromScroll && !d.raf) d.raf = requestAnimationFrame(edgeScroll);
   ghost.style.transform = `translate(${Math.round(point.x + 18)}px, ${Math.round(point.y + 26)}px)`;
-  const t = dropTarget(editor.layout, editor.document.document.nodes, d.id, viewportToWorld(point, view), vertical); d.target = t && !t.noop ? t : null;
+  let t = dropTarget(editor.layout, editor.document.document.nodes, d.id, viewportToWorld(point, view), vertical);
+  if (d.ids && t) { // a group only goes onto a topic, never into its own branches
+    const parent = new Map(editor.document.document.nodes.map((n) => [n.id, n.parentId])); let inside = false;
+    for (let at = t.parentId; at !== null && at !== undefined; at = parent.get(at)) if (d.ids.includes(at)) inside = true;
+    t = t.kind !== 'child' || inside ? null : { ...t, noop: d.ids.every((id) => parent.get(id) === t.parentId) };
+  }
+  d.target = t && !t.noop ? t : null;
   mark.className = 'drop-mark'; mark.hidden = false; d.free = null;
   const nodes = editor.document.document.nodes, say = $('place-say'); say.hidden = false;
   say.style.transform = `translate(${Math.round(Math.max(8, Math.min(point.x - 60, size.width - 210)))}px, ${Math.round(Math.max(8, point.y - 74))}px)`;
   if (!t) {
     const w = viewportToWorld(point, view), box = editor.layout.nodesById[d.id]; d.free = { x: w.x - d.grab.x, y: w.y - d.grab.y };
-    const a = worldToViewport(d.free, view); mark.classList.add('free'); ghost.hidden = true; say.textContent = 'Let go to place it here';
+    const a = worldToViewport(d.free, view); mark.classList.add('free'); ghost.hidden = true; say.textContent = d.ids ? `Let go to place ${d.ids.length} topics` : 'Let go to place it here';
     Object.assign(mark.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${box.width * view.scale}px`, height: `${box.height * view.scale}px` });
     mark.textContent = ghost.textContent; return;
   }
@@ -794,6 +846,7 @@ function endDrag(drop) {
   const d = gesture?.drag; if (!d) return; if (d.raf) cancelAnimationFrame(d.raf); gesture.drag = null; if (gesture.timer) clearTimeout(gesture.timer);
   if (dragLayer) dragLayer.hidden = true;
   $('place-say').hidden = true;
+  if (drop && d.ids && (d.free || d.target)) { dropGroup(d); return; }
   if (drop && d.free) { editor.place(d.id, d.free.x, d.free.y); markChanged(); announce('Placed. It stays here until you tidy it. Ctrl+Z undoes it.'); update(); return; }
   if (!drop || !d.target) { announce(drop ? 'Dropped where it already was. Nothing moved.' : 'Move cancelled.'); return; }
   const nodes = editor.document.document.nodes, label = (id) => nodes.find((n) => n.id === id).label;
@@ -838,9 +891,16 @@ function release(event, cancel = false) {
   if (!pointers.has(event.pointerId)) return;
   if (gesture?.drag) endDrag(!cancel);
   if (gesture?.timer) { clearTimeout(gesture.timer); gesture.timer = 0; }
+  if (gesture?.box && gesture.moved) { const box = gesture.box; gesture.box = null; if (!cancel) pickBox(box); invalidate(); }
   if (!cancel && pointers.size === 1 && gesture && !gesture.pinch && !gesture.moved) {
     const onTopic = hitTest(editor.layout, local(event), view), line = !onTopic && lineAt(local(event));
     if (line) { openLine(line.id); pointers.delete(event.pointerId); if (!pointers.size) gesture = null; return; }
+    const adding = picking || event.shiftKey || event.ctrlKey || event.metaKey;
+    if (adding && onTopic) {
+      if (!picked.size && !picking && editor.selectedId && editor.selectedId !== editor.rootId && editor.selectedId !== onTopic) picked.add(editor.selectedId); // the topic already selected counts
+      togglePick(onTopic); editor.select(onTopic); update(); pointers.delete(event.pointerId); if (!pointers.size) gesture = null; return;
+    }
+    if (!adding) clearPicks();
     editor.select(onTopic); update();
     const selected = editor.document.document.nodes.find((n) => n.id === editor.selectedId);
     announce(selected ? `Selected ${selected.label}` : 'Selection cleared.');
@@ -974,3 +1034,4 @@ $('twin-use').onclick = () => twinGuard.takeOver();
 $('twin-save').onclick = () => $('save').click();
 $('twin-dialog').addEventListener('cancel', (event) => event.preventDefault());
 $('twin-dialog').addEventListener('close', () => { if (tab === 'twin') $('twin-dialog').showModal(); });
+$('pick').onclick = () => { if (picking) clearPicks(); else { picking = true; if (editor.selectedId && editor.selectedId !== editor.rootId) picked.add(editor.selectedId); pickChanged(); } };

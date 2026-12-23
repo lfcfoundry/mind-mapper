@@ -225,6 +225,37 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       if (result.ok) selectedId = nodeId;
       return result;
     },
+    // Several picked topics at once. A topic under another picked one travels with it, so only the tops move.
+    tops(ids) {
+      const parent = new Map(current.document.nodes.map((n) => [n.id, n.parentId])), picked = new Set(ids);
+      return [...picked].filter((id) => { let at = parent.get(id); if (at === undefined || at === null) return false; while (at !== null && at !== undefined) { if (picked.has(at)) return false; at = parent.get(at); } return true; });
+    },
+    moveTopics(ids, parentId) { // one Undo step; they land under parentId in map order
+      const list = this.tops(ids).filter((id) => current.document.nodes.find((n) => n.id === id).parentId !== parentId);
+      if (!list.length) return { ok: true, changed: false };
+      folded.delete(parentId); const spots = []; let done = 0, result;
+      for (const nodeId of hierarchy(current).map((h) => h.node.id).filter((id) => list.includes(id))) {
+        const index = history.getDocument().document.nodes.filter((n) => n.parentId === parentId).length;
+        const step = history.execute({ type: 'node.reparent', nodeId, parentId, index });
+        if (!step.ok) { for (let i = 0; i < done; i += 1) history.undo(); return { ok: false, error: { message: step.error?.message ?? 'Those topics cannot go there.' } }; }
+        result = step; done += 1;
+      }
+      for (const id of list) if (pins.has(id)) { spots.push([id, pins.get(id)]); pins.delete(id); }
+      order.push({ t: 'tree', n: done, spots }); redoOrder.length = 0; accept(result, true, true); return { ok: true, changed: true, moved: list };
+    },
+    placeMany(spots) { // [[id, x, y]] in map units; one Undo step
+      const before = new Map(pins), want = new Map(spots.map(([id, x, y]) => [id, { x, y }])), parentOf = new Map(current.document.nodes.map((n) => [n.id, n.parentId]));
+      for (let pass = 0; pass < 2; pass += 1) {
+        for (const [id, at] of want) { const parent = layout.nodesById[parentOf.get(id)]; if (parent) pins.set(id, { dx: at.x - parent.x, dy: at.y - parent.y }); }
+        relayout(false);
+      }
+      order.push({ t: 'pins', before }); redoOrder.length = 0;
+    },
+    addLinks(pairs) { // several dotted lines as one Undo step
+      let added = 0; for (const [from, to] of pairs) if (this.addLink(from, to, 'related').ok) added += 1;
+      if (added > 1) order.splice(-added, added, { t: 'tree', n: added });
+      return added;
+    },
     deleteSelected() {
       const node = current.document.nodes.find((n) => n.id === selectedId);
       const result = track(accept(history.execute({ type: 'node.deleteSubtree', nodeId: selectedId })));
@@ -236,14 +267,14 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       const top = order.pop(); if (!top) return { ok: true, changed: false, document: history.getDocument() };
       redoOrder.push(top);
       if (top.t === 'pins') { top.after = new Map(pins); setPins(top.before); return { ok: true, changed: true, document: history.getDocument() }; }
-      if (top.t === 'tree') { if (top.spot) pins.set(...top.spot); for (let i = 1; i < (top.n ?? 1); i += 1) history.undo(); return accept(history.undo()); }
+      if (top.t === 'tree') { if (top.spot) pins.set(...top.spot); for (const s of top.spots ?? []) pins.set(...s); for (let i = 1; i < (top.n ?? 1); i += 1) history.undo(); return accept(history.undo()); }
       top.after = snap(); restore(top.before); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
     },
     redo() {
       const top = redoOrder.pop(); if (!top) return { ok: true, changed: false, document: history.getDocument() };
       order.push(top);
       if (top.t === 'pins') { setPins(top.after); return { ok: true, changed: true, document: history.getDocument() }; }
-      if (top.t === 'tree') { if (top.spot) pins.delete(top.spot[0]); for (let i = 1; i < (top.n ?? 1); i += 1) history.redo(); return accept(history.redo()); }
+      if (top.t === 'tree') { if (top.spot) pins.delete(top.spot[0]); for (const s of top.spots ?? []) pins.delete(s[0]); for (let i = 1; i < (top.n ?? 1); i += 1) history.redo(); return accept(history.redo()); }
       restore(top.after); metaVersion += 1; return { ok: true, changed: true, document: history.getDocument() };
     },
     kindOf(id) { return sidecar.items.get(id)?.kind ?? 'idea'; }, // no allocation: the map draw asks this for every visible topic
