@@ -110,7 +110,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     },
     unfoldAll() { folded.clear(); relayout(true); },
     setLayout(value) {
-      if (!['left-to-right', 'right-to-left', 'top-to-bottom', 'bottom-to-top', 'radial'].includes(value)) return false;
+      if (!['left-to-right', 'right-to-left', 'top-to-bottom', 'bottom-to-top', 'radial', 'thread'].includes(value)) return false;
       mode = value; relayout(false); return true;
     },
     beginEdit() {
@@ -125,10 +125,10 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       return result;
     },
     cancelEdit() { editing = null; },
-    addChild() {
+    addChild(label = 'New idea') {
       if (!selectedId) return { ok: false, error: { message: 'Select a parent node first.' } };
       if (folded.has(selectedId)) { folded.delete(selectedId); }
-      const result = track(accept(history.execute({ type: 'node.addChild', parentId: selectedId, label: 'New idea' }), true, true));
+      const result = track(accept(history.execute({ type: 'node.addChild', parentId: selectedId, label }), true, true));
       if (result.ok) selectedId = result.document.document.nodes.at(-1).id;
       return result;
     },

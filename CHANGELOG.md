@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0 (2026.12.23)
+- Better: on computers the typing bar floats over the map, and switching layouts now glides smoothly while the lines soften and reform.
+
+## 0.26.0 (2026.12.23)
+- New: a typing bar under the map. Type, press Enter and the idea joins the one before it; tap a topic to fork from there. A Stuck? button asks one short question in your own words, starting angles are offered at the center, and a new Downward layout keeps a phone map readable.
+
 ## 0.24.0 (2026.12.18)
 - New: the empty Claims, Sources and Open questions tabs have a Show the map button, so they are no longer a dead end.
 

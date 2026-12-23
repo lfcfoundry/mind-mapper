@@ -219,7 +219,34 @@ function geometryIsFinite(nodesById, preorder, edges, bounds) {
   return [bounds.x, bounds.y, bounds.width, bounds.height].every(finite);
 }
 
+// "thread": the map grows downward. A run of single children stays in one column; it steps right only under the center or where it forks.
+function* threadLayoutSteps(tree, dimensions, options, due) {
+  const xById = new Map([[tree.preorder[0], 0]]), yById = new Map();
+  let y = 0, ticks = 0;
+  const stack = [tree.preorder[0]];
+  while (stack.length) {
+    if ((++ticks & 2047) === 0 && due()) yield;
+    const id = stack.pop(), childIds = tree.childrenById.get(id), step = ticks === 1 || childIds.length > 1 ? 30 : 0;
+    yById.set(id, y); y += dimensions.get(id).height + 14;
+    for (let i = childIds.length - 1; i >= 0; i -= 1) { xById.set(childIds[i], xById.get(id) + step); stack.push(childIds[i]); }
+  }
+  const nodesById = yield* buildPositionMapSteps(tree, dimensions, (id) => ({ x: xById.get(id), y: yById.get(id) }), due);
+  const edges = [];
+  for (const parentId of tree.preorder) {
+    if ((++ticks & 2047) === 0 && due()) yield;
+    const parent = nodesById[parentId];
+    for (const childId of tree.childrenById.get(parentId)) {
+      const child = nodesById[childId], same = child.x === parent.x;
+      edges.push({ parentId, childId, from: { x: parent.x + 14, y: parent.y + parent.height }, to: same ? { x: child.x + 14, y: child.y } : { x: child.x, y: child.y + child.height / 2 } });
+    }
+  }
+  const bounds = getBounds(nodesById, tree.preorder, options.margin);
+  if (!geometryIsFinite(nodesById, tree.preorder, edges, bounds)) return failure([error("GEOMETRY_NOT_FINITE", "Layout produced non-finite geometry.")]);
+  return { ok: true, layout: { type: "tree", direction: "thread", options, nodesById, structuralEdges: edges, bounds, warnings: [] } };
+}
+
 function* directionalLayoutSteps(tree, dimensions, direction, options, due) {
+  if (direction === "thread") return yield* threadLayoutSteps(tree, dimensions, options, due);
   const horizontal = direction === "left-to-right" || direction === "right-to-left";
   let ticks = 0;
   const spans = new Map();
@@ -511,7 +538,7 @@ export function layoutValidatedDocument(document, configuration) {
   let direction = null;
   if (type === "tree") {
     direction = configuration.direction === undefined ? "left-to-right" : configuration.direction;
-    if (!["left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top"].includes(direction)) {
+    if (!["left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top", "thread"].includes(direction)) {
       return failure([error("LAYOUT_DIRECTION_INVALID", "Tree direction is not supported.", { direction })]);
     }
   } else if (configuration.direction !== undefined) {

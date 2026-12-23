@@ -88,11 +88,15 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   context.lineWidth = 1.5 / view.scale; context.strokeStyle = tokens.connector;
   if (!colors) context.beginPath();
   let edgeCount = 0;
+  if (options.edgeAlpha < 1) context.globalAlpha = options.edgeAlpha;
   for (const edge of editor.layout.structuralEdges) {
     if ((++edgeCount & 1023) === 0 && sliceDue()) { if (!colors) { context.stroke(); context.beginPath(); } yield; }
     if (colors) { context.beginPath(); context.strokeStyle = colorFor(edge.childId); context.lineWidth = 1.75 / view.scale; context.lineCap = 'round'; }
     const a = edge.from, b = edge.to, dx = b.x - a.x, dy = b.y - a.y;
     context.moveTo(a.x, a.y);
+    if (editor.layout.direction === 'thread') { // straight down a thread; a rounded elbow where it steps right
+      if (dx > 1) { context.lineTo(a.x, b.y - 12); context.quadraticCurveTo(a.x, b.y, b.x, b.y); } else context.lineTo(b.x, b.y);
+    } else
     // Gentle S-curves for axis-aligned layouts; straight spokes stay straight in the radial layout.
     if (editor.layoutMode !== 'radial' && Math.abs(dx) > 1 && Math.abs(dy) > 1) {
       if (Math.abs(dx) >= Math.abs(dy)) context.bezierCurveTo(a.x + dx / 2, a.y, a.x + dx / 2, b.y, b.x, b.y);
@@ -101,6 +105,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
     if (colors) context.stroke();
   }
   if (!colors) context.stroke();
+  context.globalAlpha = 1;
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
   const focus = options.focus || null; // Set of topic ids kept readable; every other topic shrinks to bars
   yield* drawLinksSteps(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null, sliceDue);
