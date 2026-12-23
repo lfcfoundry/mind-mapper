@@ -30,10 +30,12 @@ path{fill:none;stroke-width:2.5;stroke-linecap:round;transition:d .35s cubic-bez
 #hint{position:absolute;left:0;right:0;top:58%;text-align:center;color:var(--muted);padding:0 28px;pointer-events:none}
 form{padding:6px 8px calc(8px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--border)}
 #under{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px;min-height:30px}
-#under b{color:var(--ink)}#under button{min-height:30px;font-size:13px}
+#under b{color:var(--ink)}#under span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#under button{white-space:nowrap;min-height:30px;font-size:13px}
 .row{display:flex;gap:6px}
 input{flex:1;min-width:0;font:inherit;font-size:17px;padding:0 12px;min-height:48px;border:2px solid var(--border);border-radius:10px;background:var(--canvas);color:var(--ink)}
 input:focus{outline:none;border-color:var(--accent)}
+#q{font-size:16px;font-weight:600;padding:2px 0 6px}
+#stuck.nudge{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent)}
 #add{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:700}
 @media (prefers-reduced-motion:reduce){#world,.n,path{transition:none}}
 </style>
@@ -41,7 +43,7 @@ input:focus{outline:none;border-color:var(--accent)}
 <body>
 <header><b id="count">Test page</b><button id="undo" type="button">Undo</button><button id="all" type="button">See all</button><button id="new" type="button">Start over</button></header>
 <main id="stage"><div id="world"><svg id="lines"></svg></div><div id="hint"></div><div id="trash">Drop here to remove</div></main>
-<form id="f" autocomplete="off"><div id="under"></div><div class="row"><input id="t" enterkeyhint="send" maxlength="120" aria-label="Your idea"><button id="add">Add</button></div></form>
+<form id="f" autocomplete="off"><div id="q" role="status" hidden></div><div id="under"></div><div class="row"><input id="t" enterkeyhint="send" maxlength="120" aria-label="Your idea"><button id="stuck" type="button">Stuck?</button><button id="add">Add</button></div></form>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), COLORS={l:['#2563a8','#1f7a4d','#b45f06','#7b3fa0','#a8326b','#0f7a86'],d:['#6aa8f0','#5fcf93','#f0a14d','#c394ea','#ee7fb4','#52c9d6']};
@@ -57,31 +59,24 @@ const els=new Map(), paths=new Map(), box=new Map();
 function el(id){let e=els.get(id);if(!e){e=document.createElement('div');e.className='n';e.dataset.id=id;e.tabIndex=0;e.fresh=true;$('world').append(e);els.set(id,e)}return e}
 function render(from){
  const shown=[], walk=(id,depth,color,num,parent)=>{const n=id?byId(id):null, k=kids(id), e=el(id);
-  e.textContent=(depth===1?num+' · ':'')+(n?n.label:(S.title||"What's on your mind?"));
+  e.textContent=(depth===1&&kids(0).length>1?num+' · ':'')+(n?n.label:(S.title||"What's on your mind?"));
   e.classList.toggle('root',!id);e.classList.toggle('aim',id===aim);e.style.setProperty('--c',color||'var(--border)');
-  if(id&&k.length){const b=document.createElement('button');b.type='button';b.className='fold';b.textContent=n.folded?'+'+size(id):'−';b.setAttribute('aria-label',n.folded?'Unfold':'Fold');e.append(b)}
-  e.style.paddingRight=id&&k.length?'22px':'';
+  const forked=id&&(k.length>1||n.folded);if(forked){const b=document.createElement('button');b.type='button';b.className='fold';b.textContent=n.folded?'+'+size(id):'−';b.setAttribute('aria-label',n.folded?'Unfold':'Fold');e.append(b)}
+  e.style.paddingRight=forked?'22px':'';
   const item={id,depth,color,parent,e,kids:[]};shown.push(item);
   if(!(n&&n.folded))k.forEach((c,i)=>item.kids.push(walk(c.id,depth+1,id?color:(dark.matches?COLORS.d:COLORS.l)[i%6],id?num:i+1,item)));
   return item};
  const root=walk(0,0,null,0,null), ids=new Set(shown.map(s=>s.id));
  for(const[id,e]of els)if(!ids.has(id)){e.remove();els.delete(id);box.delete(id);paths.get(id)?.remove();paths.delete(id)}
  for(const s of shown){s.w=s.e.offsetWidth;s.h=s.e.offsetHeight}
- // Tall screens grow downward, so text stays readable on a phone. Wide screens put branches on both sides.
- const tall=$('stage').clientWidth<700;
- if(tall){let y=0;for(const s of shown){s.x=s.depth*30;s.y=y;y+=s.h+12}}
- else{const height=s=>s.total=Math.max(s.h+14,s.kids.reduce((a,k)=>a+height(k),0));
-  const place=(s,x,top,dir)=>{s.x=dir>0?x:x-s.w;s.y=top+s.total/2-s.h/2;s.dir=dir;let t=top+(s.total-s.kids.reduce((a,k)=>a+k.total,0))/2;for(const k of s.kids){place(k,dir>0?s.x+s.w+52:s.x-52,t,dir);t+=k.total}};
-  root.x=-root.w/2;root.y=-root.h/2;const side=[[],[]];let h=[0,0];
-  root.kids.forEach(k=>{height(k);const d=h[0]<=h[1]?0:1;side[d].push(k);h[d]+=k.total});
-  side.forEach((list,d)=>{let t=-h[d]/2;for(const k of list){place(k,d?-root.w/2-60:root.w/2+60,t,d?-1:1);t+=k.total}})}
+ // The map grows downward. A run of ideas stays in one column (a thread of thought); it steps right only where it forks.
+ let y=0;for(const s of shown){const p=s.parent;s.x=p?p.x+(!p.id||p.kids.length>1?30:0):0;s.y=y;y+=s.h+12}
  for(const s of shown){
   box.set(s.id,s);const to=`translate(${s.x}px,${s.y}px)`;
   if(s.e.fresh){s.e.fresh=false;const start=from&&s.id===from.id?`translate(${from.x}px,${from.y}px)`:s.parent?`translate(${s.parent.x}px,${s.parent.y}px)`:to;s.e.style.transform=start;s.e.getBoundingClientRect()}
   s.e.style.transform=to;
-  if(!s.parent)continue;const p=s.parent;let d;
-  if(tall){const x=p.x+14,y=s.y+s.h/2;d=`M ${x} ${p.y+p.h} C ${x} ${p.y+p.h} ${x} ${y-12} ${x} ${y-12} Q ${x} ${y} ${s.x} ${y}`}
-  else{const x0=s.dir>0?p.x+p.w:p.x,x1=s.dir>0?s.x:s.x+s.w,y0=p.y+p.h/2,y1=s.y+s.h/2,m=(x0+x1)/2;d=`M ${x0} ${y0} C ${m} ${y0} ${m} ${y1} ${x1} ${y1}`}
+  if(!s.parent)continue;const p=s.parent,x=p.x+14,y1=s.y+s.h/2;
+  const d=s.x===p.x?`M ${x} ${p.y+p.h} L ${x} ${s.y}`:`M ${x} ${p.y+p.h} C ${x} ${p.y+p.h} ${x} ${y1-12} ${x} ${y1-12} Q ${x} ${y1} ${s.x} ${y1}`;
   let path=paths.get(s.id);if(!path){path=document.createElementNS('http://www.w3.org/2000/svg','path');$('lines').append(path);paths.set(s.id,path)}
   path.style.stroke=s.color;path.setAttribute('d',d);path.style.d=`path("${d}")`;
  }
@@ -90,9 +85,10 @@ function render(from){
  $('hint').textContent=!S.title?'Type the subject below and press Enter.':!n?'Now type ideas, one after another. Press Enter after each.':n<4?'Tap an idea to add under it. Hold and drag it to move it.':'';
  const a=byId(aim);$('under').innerHTML='';
  if(renaming!==null)$('under').textContent='Renaming. Press Enter to save.';
- else if(S.title){const t=document.createElement('span');t.append('Adding under ');const b=document.createElement('b');b.textContent=a?a.label:S.title;t.append(b);$('under').append(t);
-  if(a){for(const[id,txt]of[['back','Back to center'],['ren','Rename']]){const x=document.createElement('button');x.type='button';x.id=id;x.textContent=txt;$('under').append(x)}}}
+ else if(S.title){const t=document.createElement('span');t.append(a?'Next idea follows ':'Starting a new thread from ');const b=document.createElement('b');b.textContent=a?a.label:S.title;t.append(b);$('under').append(t);
+  if(a){for(const[id,txt]of[['back','New thread'],['ren','Rename']]){const x=document.createElement('button');x.type='button';x.id=id;x.textContent=txt;$('under').append(x)}}}
  $('t').placeholder=S.title?'Next idea, then Enter':'What is the map about?';
+ const q=$('q');q.textContent=question;q.hidden=!question;$('stuck').hidden=!S.title;
  camera(shown);
 }
 function camera(shown){
@@ -110,18 +106,27 @@ $('f').onsubmit=ev=>{ev.preventDefault();const v=$('t').value.trim();if(!v)retur
  if(renaming!==null){if(renaming)byId(renaming).label=v;else S.title=v;renaming=null}
  else if(!S.title)S.title=v;
  else{const r=$('t').getBoundingClientRect(),s=$('stage').getBoundingClientRect(),id=S.next++;from={id,x:(r.left-s.left-pan.x)/scale,y:(r.top-s.top-pan.y)/scale};
-  const p=byId(aim);if(p)p.folded=false;S.nodes.push({id,parent:p?aim:0,label:v});overview=false}
+  const p=byId(aim);if(p)p.folded=false;S.nodes.push({id,parent:p?aim:0,label:v});aim=id;overview=false}
+ if(!renaming){asked=0;question='';rest()}
  $('t').value='';save();render(from);$('t').focus()};
+// "Stuck?" asks one question built from the person's own words. Close at first, further each tap. Never on a timer: a long pause only brightens the button.
+const ASK=['What is one part of “X”?','What do you need for “X”?','Who else cares about “X”?','What could go wrong with “X”?','What would make “X” much better?','What would a stranger ask about “X”?','What does “X” remind you of?','What is the opposite of “X”?','What if “X” were not allowed?'];
+let asked=0,question='',idle;
+function rest(){clearTimeout(idle);$('stuck').classList.remove('nudge');idle=setTimeout(()=>{if(S.title)$('stuck').classList.add('nudge')},20000)}
+$('t').oninput=rest;
+$('stuck').onpointerdown=e=>e.preventDefault();
+$('stuck').onclick=()=>{rest();const a=byId(aim);question=ASK[asked++%ASK.length].replace('X',()=>a?a.label:S.title);render();$('t').focus()};
 $('add').onpointerdown=e=>e.preventDefault(); // keeps the phone keyboard up
-$('under').onclick=e=>{if(e.target.id==='back'){aim=0;render()}if(e.target.id==='ren'){renaming=aim;$('t').value=byId(aim).label;render();$('t').focus()}};
+$('under').onclick=e=>{if(e.target.id==='back'){aim=0;question='';render();$('t').focus()}if(e.target.id==='ren'){renaming=aim;$('t').value=byId(aim).label;render();$('t').focus()}};
 $('undo').onclick=()=>{if(!past.length)return;S=JSON.parse(past.pop());if(!byId(aim))aim=0;renaming=null;save();render()};
 $('all').onclick=()=>{overview=!overview;$('t').blur();render()};
-$('new').onclick=()=>{remember();S={title:'',nodes:[],next:S.next};aim=0;renaming=null;overview=false;save();render();$('t').focus()};
+$('new').onclick=()=>{remember();S={title:'',nodes:[],next:S.next};aim=0;renaming=null;overview=false;question='';asked=0;save();render();$('t').focus()};
 let g=null;const stage=$('stage');
 const target=(x,y)=>{for(const e of document.elementsFromPoint(x,y)){const n=e.closest('.n');if(n&&!n.classList.contains('drag'))return+n.dataset.id}return null};
 stage.addEventListener('pointerdown',e=>{if(g||e.target.closest('.fold'))return;const n=e.target.closest('.n'),id=n?+n.dataset.id:null;
  g={p:e.pointerId,x:e.clientX,y:e.clientY,id,moved:false,drag:false,pan:{...pan}};stage.setPointerCapture(e.pointerId);
  if(id)g.hold=setTimeout(()=>lift(),e.pointerType==='mouse'?120:280)});
+function splice(id){const k=kids(id);if(k.length===1)k[0].parent=byId(id).parent}
 function lift(){if(!g||g.moved)return;g.drag=true;els.get(g.id).classList.add('drag');$('trash').style.display='block';navigator.vibrate?.(10)}
 stage.addEventListener('pointermove',e=>{if(!g||e.pointerId!==g.p)return;const dx=e.clientX-g.x,dy=e.clientY-g.y;
  if(!g.drag&&Math.hypot(dx,dy)>8){g.moved=true;clearTimeout(g.hold);if(g.id&&e.pointerType==='mouse'){g.moved=false;lift()}}
@@ -131,14 +136,15 @@ stage.addEventListener('pointermove',e=>{if(!g||e.pointerId!==g.p)return;const d
  else if(g.moved){$('world').style.transition='none';pan={x:g.pan.x+dx,y:g.pan.y+dy};move()}});
 const end=e=>{if(!g||e.pointerId!==g.p)return;const{id,drag,moved}=g;clearTimeout(g.hold);g=null;$('world').style.transition='';
  if(drag){const bin=$('trash').classList.contains('over'),t=target(e.clientX,e.clientY);$('trash').style.display='none';$('trash').classList.remove('over');els.get(id).classList.remove('drag');for(const n of els.values())n.classList.remove('over');
-  if(e.type!=='pointercancel'&&bin){remember();S.nodes=S.nodes.filter(n=>!under(n.id,id));if(aim&&!byId(aim))aim=0;save()}
-  else if(e.type!=='pointercancel'&&t!==null&&!under(t,id)&&byId(id).parent!==t){remember();const n=byId(id);n.parent=t;S.nodes=S.nodes.filter(x=>x!==n).concat(n);if(t)byId(t).folded=false;save()}
+  if(e.type!=='pointercancel'&&bin){remember();splice(id);S.nodes=S.nodes.filter(n=>!under(n.id,id));if(aim&&!byId(aim))aim=0;save()}
+  else if(e.type!=='pointercancel'&&t!==null&&!under(t,id)&&byId(id).parent!==t){remember();splice(id);const n=byId(id);n.parent=t;S.nodes=S.nodes.filter(x=>x!==n).concat(n);if(t)byId(t).folded=false;save()}
   render()}
- else if(!moved&&id!==null&&e.type==='pointerup'){aim=id;overview=false;renaming=null;render();$('t').focus()}};
+ else if(!moved&&id!==null&&e.type==='pointerup'){aim=id;overview=false;renaming=null;question='';asked=0;render();$('t').focus()}};
 stage.addEventListener('pointerup',end);stage.addEventListener('pointercancel',end);
 stage.addEventListener('click',e=>{const b=e.target.closest('.fold');if(!b)return;const id=+b.parentElement.dataset.id,n=byId(id);remember();n.folded=!n.folded;if(n.folded&&aim!==id&&under(aim,id))aim=id;save();render()});
 stage.addEventListener('keydown',e=>{const n=e.target.closest('.n');if(n&&e.key==='Enter'){e.preventDefault();aim=+n.dataset.id;render();$('t').focus()}});
 new ResizeObserver(()=>render()).observe(stage);dark.onchange=()=>render();
+if(matchMedia('(pointer:fine)').matches)$('t').focus();rest();
 </script>
 </body>
 </html>
