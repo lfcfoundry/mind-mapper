@@ -287,3 +287,12 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 #place-bar { position: absolute; top: 8px; left: 8px; right: 8px; margin: 0 auto; width: fit-content; z-index: 6; display: flex; gap: 8px; align-items: center; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 14px; }
 #place-bar[hidden], #place-say[hidden] { display: none; }
 .drop-mark.free { border: 2px dashed var(--accent); border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 13px; white-space: nowrap; }
+
+/* Export */
+#export-dialog { width: min(420px, calc(100vw - 24px)); }
+.export-part { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.export-part select { flex: 1; min-width: 0; }
+.export-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#ex-copy { grid-column: 1 / -1; background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
+#ex-copy:hover:enabled { background: var(--accent); }
+#export-say { min-height: 1.4em; font-size: 13px; }

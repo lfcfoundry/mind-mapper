@@ -14,6 +14,16 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // options.mark: '' works it out; otherwise the text that means one level deeper, at the start of a line or between words.
 export function parseOutline(text, options = {}) {
+  // Exact: our own copied list. Tabs are the levels and nothing in a line is read as anything but words.
+  if (options.exact) {
+    const items = [];
+    for (const raw of String(text).replace(/\r\n?/g, '\n').split('\n')) {
+      const tabs = /^\t*/.exec(raw)[0].length, label = raw.slice(tabs).replace(/\u2028/g, '\n');
+      if (label.trim()) items.push({ depth: Math.min(tabs, items.length ? items[items.length - 1].depth + 1 : 0), label: [...label].slice(0, PASTE_MAX_LABEL).join('') });
+    }
+    const cut = items.length > PASTE_MAX_LINES; if (cut) items.length = PASTE_MAX_LINES;
+    return { items, cut };
+  }
   const mark = (options.mark ?? '').trim();
   let lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   const filled = lines.filter((l) => l.trim());

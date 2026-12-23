@@ -124,7 +124,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   for (const node of Object.values(editor.layout.nodesById)) {
     if ((++nodeCount & 1023) === 0 && sliceDue()) { flushBatch(); yield; }
     if (node.x + node.width < top.x || node.y + node.height < top.y || node.x > bottom.x || node.y > bottom.y) continue;
-    const selected = node.id === editor.selectedId, editing = node.id === editor.editing?.id, greek = view.scale < .2 || (focus !== null && !focus.has(node.id));
+    const selected = node.id === editor.selectedId, editing = node.id === editor.editing?.id, greek = (view.scale < .2 && !options.full) || (focus !== null && !focus.has(node.id));
     if (greek && !bars) bars = new Path2D();
     const progress = options.enter && options.enter.get(node.id);
     if (progress !== undefined) { context.save(); const cx = node.x + node.width / 2, cy = node.y + node.height / 2, k = .9 + .1 * progress; context.globalAlpha = progress; context.translate(cx, cy); context.scale(k, k); context.translate(-cx, -cy); }

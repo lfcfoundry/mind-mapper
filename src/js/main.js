@@ -1,6 +1,6 @@
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
-import { FONT, measureLabel } from './browser/measurement.js';
+import { FONT, LINE_HEIGHT, measureLabel } from './browser/measurement.js';
 import { jsonCanvasSteps, viewFromEditor, canvasFileNameFor } from './export/json-canvas.js';
 import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, readAutosaveAny, persistAutosave, persistAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
 import { openBigStore } from './browser/big-store.js';
@@ -12,6 +12,7 @@ import { workerDrawSupported, startWorkerDraw } from './browser/worker-draw.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
 import { glideLayout, layoutMoved, ease, easeInOut, GLIDE_MS, GLIDE_MAX_TOPICS } from './browser/glide.js';
 import { parseOutline, shiftLines } from './browser/paste-list.js';
+import { toOutline, branchModel, toColumns, toSvg } from './export/exports.js';
 import { dropTarget, keyboardMove } from './browser/drag.js';
 import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
@@ -159,6 +160,80 @@ $('save').onclick = () => {
   const name = fileNameFor(editor.document.document.title); download(name, out.text, 'application/json'); dirty = false; $('save-note').textContent = 'Saved as ' + name; announce(`Saved ${name}.`);
 };
 let exporting = false;
+// ---- Export: the map, or one branch, as a list, a picture, a map file or an LFCP table.
+const exportDialog = $('export-dialog');
+const branchId = () => ($('export-part').value === 'branch' ? editor.selectedId : editor.rootId);
+const baseName = () => fileNameFor(editor.measurement(branchId())?.label ?? editor.document.document.title).replace(/\.mindmap\.json$/, '');
+const say = (message) => { $('export-say').textContent = message; announce(message); };
+async function hand(name, data, type) { // phones get the share sheet; elsewhere, or if it is refused, a download
+  const file = new File([data], name, { type });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); say(`Shared ${name}.`); return; } catch (e) { if (e.name === 'AbortError') { say('Sharing cancelled.'); return; } }
+  }
+  download(name, [data], type); say(`Saved ${name} to your downloads.`);
+}
+$('export-open').onclick = () => {
+  if (editor.editing) return;
+  const sel = editor.selectedId && editor.selectedId !== editor.rootId ? editor.measurement(editor.selectedId).label : null;
+  const part = $('export-part'); part.options[1].disabled = !sel; part.options[1].textContent = sel ? `Only “${sel.slice(0, 40)}” and below` : 'One branch (select a topic first)'; part.value = 'all';
+  $('export-say').textContent = ''; exportDialog.showModal();
+};
+$('export-close').onclick = () => exportDialog.close();
+const outline = () => toOutline(editor.document.document.nodes, branchId());
+$('ex-copy').onclick = async () => {
+  const text = outline(); copied = unix(text); try { localStorage.setItem(COPIED_KEY, copied); } catch { /* this visit only */ }
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    const box = document.createElement('textarea'); box.value = text; exportDialog.append(box); box.select(); ok = document.execCommand('copy'); box.remove();
+  }
+  say(ok ? `Copied ${text.split('\n').length - 1} lines. Paste them anywhere.` : 'This browser blocked copying. Use Text file instead.');
+};
+$('ex-text').onclick = () => { const text = outline(); copied = unix(text); try { localStorage.setItem(COPIED_KEY, copied); } catch { /* this visit only */ } hand(`${baseName()}.txt`, text, 'text/plain'); };
+$('ex-json').onclick = () => { const out = toFileText(branchModel(editor.model, branchId())); if (!out.ok) { say(out.message); return; } hand(`${baseName()}.mindmap.json`, out.text, 'application/json'); };
+function pictureParts() { // the chosen part as a layout of its own, with the colors the screen uses
+  const all = editor.layout, from = branchId();
+  let layout = all;
+  if (from !== editor.rootId) {
+    const ids = new Set([from]);
+    for (const e of all.structuralEdges) if (ids.has(e.parentId)) ids.add(e.childId);
+    const nodesById = Object.fromEntries([...ids].filter((id) => all.nodesById[id]).map((id) => [id, all.nodesById[id]]));
+    const boxes = Object.values(nodesById), x = Math.min(...boxes.map((n) => n.x)) - 24, y = Math.min(...boxes.map((n) => n.y)) - 24;
+    layout = { ...all, nodesById, structuralEdges: all.structuralEdges.filter((e) => ids.has(e.childId) && ids.has(e.parentId)), bounds: { x, y, width: Math.max(...boxes.map((n) => n.x + n.width)) + 24 - x, height: Math.max(...boxes.map((n) => n.y + n.height)) + 24 - y } };
+  }
+  const branch = branchIndexes(all.structuralEdges), colors = BRANCH_COLORS[theme];
+  return { layout, links: editor.crossLinks, color: (id) => (branch.has(id) ? colors[branch.get(id) % colors.length] : null) };
+}
+$('ex-svg').onclick = () => {
+  const p = pictureParts();
+  hand(`${baseName()}.svg`, toSvg({ ...p, radial: editor.layoutMode === 'radial', lines: (id) => editor.measurement(id).lines, lineHeight: LINE_HEIGHT }, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS), 'image/svg+xml');
+};
+$('ex-png').onclick = () => {
+  const p = pictureParts(), b = p.layout.bounds, phone = matchMedia('(pointer: coarse)').matches;
+  const scale = Math.min(2, 16000 / b.width, 16000 / b.height, Math.sqrt((phone ? 16e6 : 60e6) / (b.width * b.height)));
+  const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.floor(b.width * scale)); canvas.height = Math.max(1, Math.floor(b.height * scale));
+  const whole = { layout: p.layout, layoutMode: editor.layoutMode, selectedId: null, editing: null, crossLinks: p.links.filter((l) => p.layout.nodesById[l.from] && p.layout.nodesById[l.to]), kindOf: (id) => editor.kindOf(id), measurement: (id) => editor.measurement(id) };
+  const options = { full: true }; if (BRANCH_COLORS[theme]) options.branchColors = BRANCH_COLORS[theme];
+  renderMap(canvas.getContext('2d'), whole, { scale, x: -b.x * scale, y: -b.y * scale }, { width: canvas.width, height: canvas.height, dpr: 1 }, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, options);
+  canvas.toBlob((blob) => { if (!blob) { say('This map is too big for one PNG here. Use SVG.'); return; } hand(`${baseName()}.png`, blob, 'image/png').then(() => { if (scale < .6) say('Saved. This map is big, so the words are small in the PNG; SVG stays sharp.'); }); }, 'image/png');
+};
+let lfcLoading = null;
+function loadLfcPack() { // the packer travels inside this file, packed; it is opened the first time it is needed
+  lfcLoading ??= (async () => {
+    const bytes = Uint8Array.from(atob($('lfc-pack').textContent.trim()), (c) => c.charCodeAt(0));
+    const source = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    const script = document.createElement('script'); script.textContent = source; document.head.append(script); script.remove();
+    await window.LfcPack.init(); return window.LfcPack;
+  })().catch((e) => { lfcLoading = null; throw e; });
+  return lfcLoading;
+}
+$('ex-lfcp').onclick = async () => {
+  say('Making the LFCP file…');
+  try {
+    const cols = toColumns(editor.model, editor.document.document.nodes, branchId(), new Map(editor.placements));
+    const pack = await loadLfcPack(), bytes = await pack.tables.pack(cols, { app: { from: 'Mind Mapper', title: editor.measurement(branchId()).label } });
+    await hand(`${baseName()}.lfcp`, bytes, 'application/octet-stream');
+  } catch (e) { say('Could not make the LFCP file: ' + (e?.message ?? e)); }
+};
 $('export-canvas').onclick = async () => {
   if (exporting) return; exporting = true; const token = openToken;
   try {
@@ -558,8 +633,19 @@ $('app').addEventListener('keydown', (event) => {
 studio = createStudio({ $, getEditor: () => editor, afterEdit: () => { markChanged(); update(); }, announce, showMap: () => { studio.setView('map'); update(true); reveal(); }, redraw: () => { resize(); invalidate(); } });
 studio.refresh();
 // Paste a list on the map: each line becomes a topic under the selected one; indentation makes sub-topics; one Undo takes it all back.
+// A list copied out of this app pastes back exactly as it was.
+const COPIED_KEY = 'mind-mapper:copied:v1';
+const unix = (s) => s.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+let copied = '';
+try { copied = localStorage.getItem(COPIED_KEY) ?? ''; } catch { /* this visit only */ }
+const readList = (text, options = {}) => parseOutline(text, options.mark === 'exact' || (!options.mark && copied && unix(text) === copied) ? { exact: true } : options);
 function pasteIntoSelected(text, options) { // shared by Ctrl+V and the Paste a list box
-  const { items, cut } = parseOutline(text, options); if (!items.length) { flash('There is nothing to paste.'); return false; }
+  let { items, cut } = readList(text, options);
+  // On a new, unnamed map a list with one top line names the center with it.
+  if (unnamed() && items.length > 1 && items.filter((i) => i.depth === 0).length === 1) {
+    editor.select(editor.rootId); editor.beginEdit();
+    if (editor.commitEdit(items[0].label).ok) items = items.slice(1).map((i) => ({ depth: i.depth - 1, label: i.label })); else editor.cancelEdit();
+  } if (!items.length) { flash('There is nothing to paste.'); return false; }
   const id = editor.selectedId, name = editor.measurement(id)?.label ?? 'the topic', result = editor.pasteList(id, items);
   if (!result.ok) { flash(result.error.message); return false; }
   markChanged(); if (editor.document.document.nodes.length <= 60) view = fitView(editor.layout.bounds, size.width, size.height); update(); reveal();
@@ -574,7 +660,7 @@ document.addEventListener('paste', (event) => { // Ctrl+V on the map or outline 
 const pasteDialog = $('paste-dialog');
 const pasteMark = () => ({ mark: $('paste-mark').value === 'other' ? $('paste-other').value : $('paste-mark').value });
 function previewPaste() {
-  const { items, cut } = parseOutline($('paste-text').value, pasteMark()), box = $('paste-preview'), head = document.createElement('p');
+  const { items, cut } = readList($('paste-text').value, pasteMark()), box = $('paste-preview'), head = document.createElement('p');
   head.textContent = items.length ? `${items.length} ${items.length === 1 ? 'topic' : 'topics'}${cut ? ' (the rest is left out)' : ''}` : 'Your topics show up here as you type or paste.';
   box.replaceChildren(head, ...items.map((item) => { const row = document.createElement('div'); row.textContent = item.label; row.style.marginLeft = `${Math.min(item.depth, 8) * 18}px`; return row; }));
 }

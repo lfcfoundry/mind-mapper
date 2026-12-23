@@ -205,6 +205,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     },
     get placedIds() { return [...pins.keys()].filter((id) => layout.nodesById[id]); },
     isPlaced(id) { return pins.has(id); },
+    get placements() { return [...pins]; },
     place(id, x, y) { // one Undo step
       const node = current.document.nodes.find((n) => n.id === id), parent = node && layout.nodesById[node.parentId];
       if (!parent) return;
