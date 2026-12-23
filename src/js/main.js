@@ -12,7 +12,7 @@ import { workerDrawSupported, startWorkerDraw } from './browser/worker-draw.js';
 import { VISUAL_TOKENS, DARK_TOKENS, BRANCH_COLORS } from './browser/visual-tokens.js';
 import { glideLayout, layoutMoved, ease, easeInOut, GLIDE_MS, GLIDE_MAX_TOPICS } from './browser/glide.js';
 import { parseOutline, shiftLines } from './browser/paste-list.js';
-import { toOutline, branchModel, toColumns, toSvg } from './export/exports.js';
+import { toOutline, branchModel, toSvg } from './export/exports.js';
 import { dropTarget, keyboardMove } from './browser/drag.js';
 import { viewportToWorld, worldToViewport, screenToViewport, zoomAt, pan, fitView, minimumZoom, readView, resetView, canvasSize, hitTest } from './browser/viewport.js';
 
@@ -160,7 +160,7 @@ $('save').onclick = () => {
   const name = fileNameFor(editor.document.document.title); download(name, out.text, 'application/json'); dirty = false; $('save-note').textContent = 'Saved as ' + name; announce(`Saved ${name}.`);
 };
 let exporting = false;
-// ---- Export: the map, or one branch, as a list, a picture, a map file or an LFCP table.
+// ---- Export: the map, or one branch, as a list, a picture or a map file.
 const exportDialog = $('export-dialog');
 const branchId = () => ($('export-part').value === 'branch' ? editor.selectedId : editor.rootId);
 const baseName = () => fileNameFor(editor.measurement(branchId())?.label ?? editor.document.document.title).replace(/\.mindmap\.json$/, '');
@@ -176,9 +176,15 @@ $('export-open').onclick = () => {
   if (editor.editing) return;
   const sel = editor.selectedId && editor.selectedId !== editor.rootId ? editor.measurement(editor.selectedId).label : null;
   const part = $('export-part'); part.options[1].disabled = !sel; part.options[1].textContent = sel ? `Only “${sel.slice(0, 40)}” and below` : 'One branch (select a topic first)'; part.value = 'all';
-  $('export-say').textContent = ''; exportDialog.showModal();
+  $('export-say').textContent = ''; pickPart(); exportDialog.showModal();
 };
 $('export-close').onclick = () => exportDialog.close();
+const onScreen = () => $('export-part').value === 'view';
+function pickPart() { // "what’s on screen" is a picture thing: lists and files always hold the whole map or one branch
+  for (const id of ['ex-copy', 'ex-text', 'ex-json', 'export-canvas']) $(id).disabled = onScreen();
+  $('export-say').textContent = onScreen() ? 'Pictures only: PNG or SVG show the map as it is on screen now.' : '';
+}
+$('export-part').onchange = pickPart;
 const outline = () => toOutline(editor.document.document.nodes, branchId());
 $('ex-copy').onclick = async () => {
   const text = outline(); copied = unix(text); try { localStorage.setItem(COPIED_KEY, copied); } catch { /* this visit only */ }
@@ -205,9 +211,18 @@ function pictureParts() { // the chosen part as a layout of its own, with the co
 }
 $('ex-svg').onclick = () => {
   const p = pictureParts();
-  hand(`${baseName()}.svg`, toSvg({ ...p, radial: editor.layoutMode === 'radial', lines: (id) => editor.measurement(id).lines, lineHeight: LINE_HEIGHT }, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS), 'image/svg+xml');
+  const crop = onScreen() ? { x: -view.x / view.scale, y: -view.y / view.scale, width: size.width / view.scale, height: size.height / view.scale, outWidth: size.width, outHeight: size.height } : null;
+  hand(`${baseName()}.svg`, toSvg({ ...p, crop, radial: editor.layoutMode === 'radial', lines: (id) => editor.measurement(id).lines, lineHeight: LINE_HEIGHT }, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS), 'image/svg+xml');
 };
+function screenPng() { // the same zoom and position as the screen, with no selection ring and no buttons, at twice the size or better
+  const most = matchMedia('(pointer: coarse)').matches ? 16e6 : 60e6, dpr = Math.min(Math.max(2, devicePixelRatio), Math.sqrt(most / (size.width * size.height)));
+  const canvas = document.createElement('canvas'); canvas.width = Math.round(size.width * dpr); canvas.height = Math.round(size.height * dpr);
+  const still = Object.create(editor, { selectedId: { value: null }, editing: { value: null } });
+  renderMap(canvas.getContext('2d'), still, view, { width: size.width, height: size.height, dpr }, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, drawOptions());
+  canvas.toBlob((blob) => { if (!blob) { say('Could not make this picture. Try SVG.'); return; } hand(`${baseName()}.png`, blob, 'image/png'); }, 'image/png');
+}
 $('ex-png').onclick = () => {
+  if (onScreen()) { screenPng(); return; }
   const p = pictureParts(), b = p.layout.bounds, phone = matchMedia('(pointer: coarse)').matches;
   const scale = Math.min(2, 16000 / b.width, 16000 / b.height, Math.sqrt((phone ? 16e6 : 60e6) / (b.width * b.height)));
   const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.floor(b.width * scale)); canvas.height = Math.max(1, Math.floor(b.height * scale));
@@ -215,24 +230,6 @@ $('ex-png').onclick = () => {
   const options = { full: true }; if (BRANCH_COLORS[theme]) options.branchColors = BRANCH_COLORS[theme];
   renderMap(canvas.getContext('2d'), whole, { scale, x: -b.x * scale, y: -b.y * scale }, { width: canvas.width, height: canvas.height, dpr: 1 }, theme === 'dark' ? DARK_TOKENS : VISUAL_TOKENS, options);
   canvas.toBlob((blob) => { if (!blob) { say('This map is too big for one PNG here. Use SVG.'); return; } hand(`${baseName()}.png`, blob, 'image/png').then(() => { if (scale < .6) say('Saved. This map is big, so the words are small in the PNG; SVG stays sharp.'); }); }, 'image/png');
-};
-let lfcLoading = null;
-function loadLfcPack() { // the packer travels inside this file, packed; it is opened the first time it is needed
-  lfcLoading ??= (async () => {
-    const bytes = Uint8Array.from(atob($('lfc-pack').textContent.trim()), (c) => c.charCodeAt(0));
-    const source = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-    const script = document.createElement('script'); script.textContent = source; document.head.append(script); script.remove();
-    await window.LfcPack.init(); return window.LfcPack;
-  })().catch((e) => { lfcLoading = null; throw e; });
-  return lfcLoading;
-}
-$('ex-lfcp').onclick = async () => {
-  say('Making the LFCP file…');
-  try {
-    const cols = toColumns(editor.model, editor.document.document.nodes, branchId(), new Map(editor.placements));
-    const pack = await loadLfcPack(), bytes = await pack.tables.pack(cols, { app: { from: 'Mind Mapper', title: editor.measurement(branchId()).label } });
-    await hand(`${baseName()}.lfcp`, bytes, 'application/octet-stream');
-  } catch (e) { say('Could not make the LFCP file: ' + (e?.message ?? e)); }
 };
 $('export-canvas').onclick = async () => {
   if (exporting) return; exporting = true; const token = openToken;

@@ -127,4 +127,5 @@ If a feature request appears to conflict with this standard, explain the conflic
 - On computers the typing bar may be moved or hidden; the browser remembers it. On phones it stays under the map.
 - Paste a list shows the resulting levels beside the text before anything is added.
 - 0.28.1: on phones the page header, welcome card and zoom controls (except Fit map) are not shown, so the map and the typing box fill the screen. The desktop bar has a small drag handle and no title row.
+- 0.29.1: the LFCP table choice is out of the Export dialog for now. The dialog gains "Just what's on screen", for pictures only; it matches the screen without the selection ring or buttons.
 - 0.29.0: an Export button in the tool bar opens one dialog with Copy as list first. Export Canvas moved there from the File menu.

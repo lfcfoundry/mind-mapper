@@ -1,4 +1,4 @@
-// Getting a map back out: an indented list, a table (for LFCP), a picture as SVG, and a map file of one branch. Pure functions.
+// Getting a map back out: an indented list, a picture as SVG, and a map file of one branch. Pure functions.
 
 // The map as { nodes in outline order with their depth }, for the whole map or one branch.
 export function branchRows(nodes, fromId) {
@@ -31,31 +31,6 @@ export function branchModel(model, fromId) {
   return out;
 }
 
-// One row per topic, as columns, for LfcPack.tables. spots: Map id -> {dx, dy} for hand-placed topics.
-export function toColumns(model, nodes, fromId, spots) {
-  const rows = branchRows(nodes, fromId), label = new Map(nodes.map((n) => [n.id, n.label]));
-  const items = new Map(model.document.items.map((i) => [i.id, i])), links = new Map(), quotes = new Map();
-  for (const l of model.document.links) if (l.type !== 'contains') (links.get(l.from) ?? links.set(l.from, []).get(l.from)).push(`${l.type}: ${label.get(l.to) ?? l.to}`);
-  for (const q of model.document.quotes ?? []) (quotes.get(q.sourceId) ?? quotes.set(q.sourceId, []).get(q.sourceId)).push(q.where ? `${q.text} (${q.where})` : q.text);
-  const col = (get) => rows.map(get);
-  return {
-    topic: col((r) => r.node.label),
-    level: Float64Array.from(rows, (r) => r.depth),
-    parent: col((r) => (r.depth ? label.get(r.node.parentId) : null)),
-    order: Float64Array.from(rows, (r) => r.node.order),
-    branch: Float64Array.from(rows, (r) => (r.depth ? r.main : NaN)),
-    kind: col((r) => items.get(r.node.id)?.kind ?? 'idea'),
-    status: col((r) => items.get(r.node.id)?.status ?? null),
-    note: col((r) => items.get(r.node.id)?.note ?? null),
-    links: col((r) => links.get(r.node.id)?.join('; ') ?? null),
-    quotes: col((r) => quotes.get(r.node.id)?.join('; ') ?? null),
-    placed_x: Float64Array.from(rows, (r) => spots.get(r.node.id)?.dx ?? NaN),
-    placed_y: Float64Array.from(rows, (r) => spots.get(r.node.id)?.dy ?? NaN),
-    id: col((r) => r.node.id),
-    parent_id: col((r) => (r.depth ? r.node.parentId : null)),
-  };
-}
-
 const xml = (s) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const path = (e, direction, radial) => {
   const a = e.from, b = e.to, dx = b.x - a.x, dy = b.y - a.y, route = e.route ?? (direction === 'thread' ? 'thread' : null), M = `M${a.x} ${a.y}`;
@@ -69,8 +44,8 @@ const path = (e, direction, radial) => {
 // The picture as SVG: sharp at any size, so it stays readable for a very large map.
 // view: { layout, radial, lines(id), color(id), links [{from,to,type}] }, tokens: the theme colors.
 export function toSvg(view, tokens) {
-  const { layout } = view, b = layout.bounds, out = [];
-  out.push(`<svg xmlns="${'http:/' + '/www.w3.org/2000/svg'}" width="${Math.ceil(b.width)}" height="${Math.ceil(b.height)}" viewBox="${b.x} ${b.y} ${b.width} ${b.height}" font-family="system-ui, sans-serif" font-size="16">`);
+  const { layout, crop } = view, b = crop ?? layout.bounds, out = []; // crop: the part of the map on screen, at its on-screen size
+  out.push(`<svg xmlns="${'http:/' + '/www.w3.org/2000/svg'}" width="${Math.ceil(crop?.outWidth ?? b.width)}" height="${Math.ceil(crop?.outHeight ?? b.height)}" viewBox="${b.x} ${b.y} ${b.width} ${b.height}" font-family="system-ui, sans-serif" font-size="16">`);
   out.push(`<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" fill="${tokens.canvas}"/>`);
   for (const e of layout.structuralEdges) out.push(`<path d="${path(e, layout.direction, view.radial)}" fill="none" stroke="${view.color(e.childId) ?? tokens.connector}" stroke-width="1.75"/>`);
   for (const l of view.links) {
