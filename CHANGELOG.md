@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.1 (2026.12.23)
+- New: "Just what's on screen" for PNG and SVG pictures, at the zoom and position you see.
+- Removed for now: the LFCP table export. The app file is much smaller. The other exports stay.
+
 ## 0.29.0 (2026.12.23)
 - New: an Export button. Copy the map or one branch as an indented list, or save it as text, PNG, SVG, JSON, LFCP or Canvas.
 - Better: a list copied from Mind Mapper pastes back exactly as it was.

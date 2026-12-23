@@ -24,15 +24,12 @@ function replaceExactlyOnce(source, marker, value) {
   return source.slice(0, first) + value + source.slice(first + marker.length);
 }
 
-// The LFCP packer (lfc-pack 2.0.0, vendored) goes in as inert base64 of its gzip; the app unpacks it only for an LFCP export.
-const lfcPack = (await readFile(resolve(projectRoot, "vendor/lfcp/2.0.0/lfc-pack.js.gz"))).toString("base64");
-
 const cssVars = (tokens) => Object.entries(tokens).map(([role, value]) =>
   `  --${role.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())}: ${value};`).join('\n');
 const tokenCss = ':root {\n' + cssVars(VISUAL_TOKENS) + '\n}\n:root[data-theme=dark] {\n' + cssVars(DARK_TOKENS) + '\n}';
 const themedCss = replaceExactlyOnce(css, '/*__VISUAL_TOKENS__*/', tokenCss);
 const html = replaceExactlyOnce(
-  replaceExactlyOnce(replaceExactlyOnce(template, "/*__LFC_PACK__*/", lfcPack), "/*__APP_CSS__*/", themedCss.replace(/<\/style/gi, "<\\/style")),
+  replaceExactlyOnce(template, "/*__APP_CSS__*/", themedCss.replace(/<\/style/gi, "<\\/style")),
   "/*__APP_JS__*/",
   js.replace(/<\/script/gi, "<\\/script"),
 );
