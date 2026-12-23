@@ -98,11 +98,12 @@ The owner chose the "Text first" look over Soft cards and today's look. It chang
 - **Selection, editing, focus, error** states are unchanged (accent frame, dashed editing frame, focus outline).
 - **Not covered or tested in the cloud:** real phones, screen readers, forced colors and text enlargement.
 
-## Idea bar and Downward layout (0.26.0 amendment, awaiting owner approval)
+## Idea bar and Downward layout (0.26.0 and 0.27.0 amendment, chosen by the owner 2026.12.23)
 
-- **Idea bar.** A labeled text box with Add and Stuck? buttons sits below the map surface, never over topics. The question it asks is plain text above the box; after a long pause the Stuck? button only gains an accent outline, and nothing pops up. Starting angles are labeled buttons shown while the center is selected.
+- **Idea bar.** A labeled text box with Add and Stuck? buttons sits below the map surface on phones. On computers it floats over the bottom of the map (owner's decision), the one exception to "never over topics"; Fit and new ideas center the map in the space above it, and the view bar stays under it. The question it asks is plain text above the box; after a long pause the Stuck? button only gains an accent outline, and nothing pops up. Starting angles are labeled buttons shown while the center is selected.
 - **Downward layout.** Topics read top to bottom. A run of single topics stays in one column; it steps right under the center and where it forks, joined by rounded elbow connectors in the branch color.
-- **Welcome card.** Hidden once the map is named; on phones it offers only Paste a list and Open a file, since the idea bar replaces Add first topic.
+- **Layout changes** glide for about half a second, connectors softening while topics travel; none of it happens when the system asks for reduced motion.
+- **Welcome card.** Hidden once the map is named; it offers only Paste a list and Open a file, since the idea bar replaces Add first topic.
 
 ## Required review checklist
 

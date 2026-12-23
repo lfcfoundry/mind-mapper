@@ -3,9 +3,10 @@
 export const GLIDE_MS = 200;
 export const GLIDE_MAX_TOPICS = 400;
 export const ease = (p) => 1 - (1 - p) * (1 - p) * (1 - p);
+export const easeInOut = (p) => p < .5 ? 4 * p * p * p : 1 - Math.pow(2 - 2 * p, 3) / 2; // slow start, slow finish: for whole layout changes
 const mix = (a, b, t) => a + (b - a) * t;
-export function glideLayout(from, to, p) {
-  const t = ease(Math.max(0, Math.min(1, p)));
+export function glideLayout(from, to, p, curve = ease) {
+  const t = curve(Math.max(0, Math.min(1, p)));
   if (t >= 1) return to;
   const nodesById = {};
   for (const id in to.nodesById) {

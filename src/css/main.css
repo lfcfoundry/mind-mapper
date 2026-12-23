@@ -217,8 +217,7 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 @media (max-width: 700px) { .welcome-hint-keys { display: none; } .welcome-hint-touch { display: block; } }
 
 /* Idea bar: type, press Enter, watch it land. It sits below the map, never over topics. */
-.map-column { display: flex; flex-direction: column; min-width: 0; }
-.map-column #stage { height: max(340px, calc(100dvh - 360px)); flex: 1; }
+.map-column { display: flex; flex-direction: column; min-width: 0; position: relative; }
 #idea-bar { padding: 8px 12px; background: var(--surface); border-top: 1px solid var(--border); }
 .idea-row { display: flex; gap: 6px; }
 #idea-input { flex: 1; min-width: 0; min-height: 46px; font: inherit; font-size: 17px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); color: var(--ink); }
@@ -232,8 +231,14 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 #idea-question[hidden], #idea-angles[hidden] { display: none; }
 #idea-after { margin: 4px 0 0; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #app.named #welcome { display: none; }
+/* Computers: the idea bar floats over the bottom of the map (owner's decision, 2026.12.23). The view centers the map in the space above it. */
+@media (min-width: 701px) {
+  #idea-bar { position: absolute; z-index: 4; left: 16px; right: 16px; bottom: 84px; margin-inline: auto; max-width: 620px; border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, .18); }
+  #welcome { bottom: 156px; } #map-note { bottom: 192px; } #undo-note { bottom: 204px; }
+  .welcome-card { padding: 10px 14px; } .welcome-card h2, .welcome-card > p:not(.welcome-hint), #welcome-add, #welcome-rename { display: none; } .welcome-actions { justify-content: center; margin-bottom: 6px; }
+}
 @media (max-width: 700px) {
   .map-column { height: calc(100dvh - 170px); min-height: 400px; }
-  .map-column #stage { height: auto; min-height: 220px; }
+  .map-column #stage { height: auto; min-height: 220px; flex: 1; }
   .welcome-card { padding: 10px 12px; } .welcome-card h2, .welcome-card > p, #welcome-add, #welcome-rename { display: none; } .welcome-actions { margin: 0; }
 }

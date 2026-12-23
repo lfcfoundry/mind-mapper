@@ -88,6 +88,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   context.lineWidth = 1.5 / view.scale; context.strokeStyle = tokens.connector;
   if (!colors) context.beginPath();
   let edgeCount = 0;
+  if (options.edgeAlpha < 1) context.globalAlpha = options.edgeAlpha;
   for (const edge of editor.layout.structuralEdges) {
     if ((++edgeCount & 1023) === 0 && sliceDue()) { if (!colors) { context.stroke(); context.beginPath(); } yield; }
     if (colors) { context.beginPath(); context.strokeStyle = colorFor(edge.childId); context.lineWidth = 1.75 / view.scale; context.lineCap = 'round'; }
@@ -104,6 +105,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
     if (colors) context.stroke();
   }
   if (!colors) context.stroke();
+  context.globalAlpha = 1;
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
   const focus = options.focus || null; // Set of topic ids kept readable; every other topic shrinks to bars
   yield* drawLinksSteps(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null, sliceDue);
