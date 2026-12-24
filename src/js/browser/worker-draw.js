@@ -106,13 +106,13 @@ export function workerDrawSupported() {
 // Builds the arrays in steps of about 3 ms (nextTask() gives the page a turn between them), then sends them to the worker.
 // onDone(bitmap) gets the finished picture; the returned object's cancel() drops it (a newer request came first).
 export function startWorkerDraw({ editor, view, size, tokens, colors, pixelWidth, pixelHeight, top, bottom, nextTask, onDone, onFail }) {
-  const job = { cancelled: false, cancel() { this.cancelled = true; } };
+  const job = { canceled: false, cancel() { this.canceled = true; } };
   (async () => {
     try {
       const nodeList = Object.values(editor.layout.nodesById), edgeList = editor.layout.structuralEdges, linkList = editor.crossLinks;
       const index = new Map(), nodes = new Float32Array(nodeList.length * 6), branch = new Int16Array(nodeList.length).fill(-1);
       let t0 = performance.now();
-      const turn = async () => { if (performance.now() - t0 > 3) { await nextTask(); t0 = performance.now(); return job.cancelled; } return false; };
+      const turn = async () => { if (performance.now() - t0 > 3) { await nextTask(); t0 = performance.now(); return job.canceled; } return false; };
       for (let j = 0; j < nodeList.length; j += 1) {
         const n = nodeList[j]; index.set(n.id, j);
         const o = j * 6; nodes[o] = n.x; nodes[o + 1] = n.y; nodes[o + 2] = n.width; nodes[o + 3] = n.height; nodes[o + 4] = n.depth;
@@ -136,20 +136,20 @@ export function startWorkerDraw({ editor, view, size, tokens, colors, pixelWidth
         if (a !== undefined && b !== undefined) links.push(a, b, TYPES.indexOf(l.type));
         if ((i & 511) === 511 && await turn()) return;
       }
-      if (job.cancelled) return;
+      if (job.canceled) return;
       if (!worker) {
         worker = new Worker(URL.createObjectURL(new Blob(['(' + workerBody.toString() + ')()'], { type: 'text/javascript' })));
       }
       const w = worker;
-      w.onmessage = (ev) => { if (job.cancelled) { ev.data.close?.(); return; } onDone(ev.data, badges); };
-      w.onerror = () => { if (!job.cancelled) onFail?.(); };
+      w.onmessage = (ev) => { if (job.canceled) { ev.data.close?.(); return; } onDone(ev.data, badges); };
+      w.onerror = () => { if (!job.canceled) onFail?.(); };
       const linkArray = new Int32Array(links);
       w.postMessage({
         pixelWidth, pixelHeight, dpr: size.dpr, width: size.width, height: size.height, x: view.x, y: view.y, scale: view.scale,
         tokens, colors: Array.from(colors), radial: editor.layoutMode === 'radial', edges, edgeBranch, nodes, nodeBranch: branch, links: linkArray,
         top, bottom, lineHeight: LINE_HEIGHT,
       }, [edges.buffer, edgeBranch.buffer, nodes.buffer, branch.buffer, linkArray.buffer]);
-    } catch (error) { if (!job.cancelled) onFail?.(error); }
+    } catch (error) { if (!job.canceled) onFail?.(error); }
   })();
   return job;
 }
