@@ -128,14 +128,17 @@ function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sl
     context.beginPath(); let n = 0;
     for (const path of g.paths) { if (dedupe && path.length > 64) continue; trace(context, path); if ((++n & 255) === 0 && sliceDue()) { context.stroke(); yield; context.beginPath(); } }
     context.stroke();
-    if (g.solid) { context.setLineDash([]); context.beginPath(); for (const path of g.solid) trace(context, path); context.stroke(); }
+    if (g.solid) { const dashes = context.getLineDash(); context.setLineDash([]); context.beginPath(); for (const path of g.solid) trace(context, path); context.stroke(); context.setLineDash(dashes); }
     if (dedupe) {
       const m = 40 * k, lx = top.x - m, ly = top.y - m, hx = bottom.x + m, hy = bottom.y + m, period = words && g.dash !== 2 ? pattern.reduce((sum, v) => sum + v, 0) * k : 0;
       for (const path of g.paths) if (path.length > 64) { strokeLong(context, path, lx, ly, hx, hy, words ? 0 : .5 / scale, period); if (sliceDue()) yield; }
     }
     if (words) { // bridges are drawn solid
       context.setLineDash([]); context.beginPath();
-      for (const path of g.paths) for (const arc of path.hops ?? []) if (!dedupe || (arc[0][0] > top.x - 20 && arc[0][0] < bottom.x + 20 && arc[0][1] > top.y - 20 && arc[0][1] < bottom.y + 20)) trace(context, arc);
+      for (const path of g.paths) for (const arc of path.hops ?? []) { // a bridge can be very long where many lines cross close together: keep it if any part of it is on screen
+        const [x0, y0] = arc[0], [x1, y1] = arc[arc.length - 1];
+        if (!dedupe || (Math.max(x0, x1) > top.x - 20 && Math.min(x0, x1) < bottom.x + 20 && Math.max(y0, y1) > top.y - 20 && Math.min(y0, y1) < bottom.y + 20)) trace(context, arc);
+      }
       context.stroke();
     }
   }
