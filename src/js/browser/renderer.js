@@ -1,5 +1,5 @@
-import { routeLink, wordsAt, trace } from './route.js';
-import { FONT, LINE_HEIGHT } from './measurement.js';
+import { routeLink, wordsAt, trace, know } from './route.js';
+import { FONT, LINE_HEIGHT, ROOT_FONT, ROOT_LINE_HEIGHT } from './measurement.js';
 import { VISUAL_TOKENS } from './visual-tokens.js';
 import { viewportToWorld } from './viewport.js';
 // Rounded boxes where the Canvas supports them; plain rectangles otherwise (older browsers, test doubles).
@@ -53,6 +53,7 @@ function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sl
     context.beginPath(); let n = 0;
     for (const path of g.paths) { trace(context, path); if ((++n & 255) === 0 && sliceDue()) { context.stroke(); yield; context.beginPath(); } }
     context.stroke();
+    if (words) { context.setLineDash([]); context.beginPath(); for (const path of g.paths) for (const arc of path.hops ?? []) trace(context, arc); context.stroke(); } // bridges are drawn solid
   }
   context.lineCap = 'butt';
   context.setLineDash([]);
@@ -109,6 +110,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
   context.globalAlpha = 1;
   const top = viewportToWorld({ x: 0, y: 0 }, view), bottom = viewportToWorld({ x: size.width, y: size.height }, view);
   const focus = options.focus || null; // Set of topic ids kept readable; every other topic shrinks to bars
+  if (!editor.layout.moving) know(editor.layout, editor.layoutMode === 'radial'); // while cards glide, lines take the quick route
   yield* drawLinksSteps(context, editor, view, tokens, top, bottom, focus ? editor.selectedId : null, sliceDue, options.branchColors);
   let bars = null, batch = null; // far-out boxes: one fill per surface color and one stroke per outline color, instead of two calls per topic
   context.font = FONT; context.textBaseline = 'top';
@@ -124,7 +126,7 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
     if (greek && !bars) bars = new Path2D();
     const progress = options.enter && options.enter.get(node.id);
     if (progress !== undefined) { context.save(); const cx = node.x + node.width / 2, cy = node.y + node.height / 2, k = .9 + .1 * progress; context.globalAlpha = progress; context.translate(cx, cy); context.scale(k, k); context.translate(-cx, -cy); }
-    const radius = Math.min(6, node.height / 2), tint = colorFor(node.id);
+    const radius = Math.min(node.depth === 0 ? 18 : 6, node.height / 2), tint = colorFor(node.id);
     if (greek && progress === undefined && !selected && !editing && !(tint && node.depth === 1) && typeof Path2D.prototype.roundRect === 'function') {
       if (!batch) batch = { fills: new Map(), strokes: new Map() };
       const fillColor = node.depth === 0 ? tokens.rootSurface : tokens.surface, strokeColor = tint || tokens.border, lw = (node.depth === 0 ? 2 : tint ? 2 : 1) / view.scale;
@@ -134,11 +136,12 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
     } else {
     // Text-first look: the center topic is a solid ink block; other topics keep a thin neutral frame, a faint branch tint and a colored underline.
     context.fillStyle = node.depth === 0 ? tokens.ink : tint ? mixHex(tint, tokens.surface, dark ? .1 : .05) : tokens.surface;
+    if (node.depth === 0) { context.shadowColor = 'rgba(0,0,0,.28)'; context.shadowBlur = 18 * view.scale * size.dpr; context.shadowOffsetY = 6 * view.scale * size.dpr; }
     box(context, 'fill', node.x, node.y, node.width, node.height, radius);
+    if (node.depth === 0) { context.shadowColor = 'transparent'; context.shadowBlur = 0; context.shadowOffsetY = 0; context.setLineDash([]); context.strokeStyle = tokens.ink; context.lineWidth = 2 / view.scale; box(context, 'stroke', node.x - 5, node.y - 5, node.width + 10, node.height + 10, radius + 5); } // its own outer ring
     context.setLineDash([]); context.strokeStyle = tint || tokens.border;
     if (node.depth > 0) { context.lineWidth = 2.5 / view.scale; context.beginPath(); context.moveTo(node.x + radius, node.y + node.height - .5); context.lineTo(node.x + node.width - radius, node.y + node.height - .5); context.stroke(); context.strokeStyle = tokens.border; context.lineWidth = 1 / view.scale; }
-    else context.lineWidth = 2 / view.scale;
-    box(context, 'stroke', node.x, node.y, node.width, node.height, radius);
+    if (node.depth > 0) box(context, 'stroke', node.x, node.y, node.width, node.height, radius);
     }
     if (selected || editing) {
       const inset = Math.min(4 / view.scale, node.width / 4, node.height / 4);
@@ -164,6 +167,10 @@ function* mapSteps(context, editor, view, size, palette, options, sliceDue) {
     if (greek) { // far out, 16px text is under 3px tall and unreadable: draw each line as a thin bar (cheap) instead of shaping the words
       const ls = editor.measurement(node.id).lines, bar = 7; // all bars go into one path and are filled once after the loop
       for (let i = 0; i < ls.length; i++) bars.rect(node.x + 16, node.y + 14 + i * LINE_HEIGHT + 6, Math.max(8, (node.width - 32) * (i === ls.length - 1 && ls.length > 1 ? .6 : 1)), bar);
+    } else if (node.depth === 0) {
+      context.font = ROOT_FONT; context.textAlign = 'center';
+      editor.measurement(node.id).lines.forEach((line, index) => context.fillText(line, node.x + node.width / 2, node.y + 22 + index * ROOT_LINE_HEIGHT));
+      context.textAlign = 'start'; context.font = FONT;
     } else editor.measurement(node.id).lines.forEach((line, index) => context.fillText(line, node.x + 16, node.y + 14 + index * LINE_HEIGHT));
     if (progress !== undefined) context.restore();
   }

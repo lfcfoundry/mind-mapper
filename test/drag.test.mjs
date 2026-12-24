@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dropTarget, keyboardMove } from '../src/js/browser/drag.js';
-import { routeLink } from '../src/js/browser/route.js';
+import { routeLink, know } from '../src/js/browser/route.js';
 import { createEditor } from '../src/js/browser/controller.js';
 import { parseAnyMap } from '../src/js/model/v2.js';
 
@@ -72,4 +72,12 @@ test('a dotted line goes around the topics in its way, and its look survives sav
   assert.deepEqual([back.crossLinks[0].id, back.crossLinks[0].label, back.crossLinks[0].style], [id, 'needs', { dash: 3, weight: 2, color: 2, all: 1 }]);
   e.addLink('b', 'c', 'related'); assert.equal(e.crossLinks[1].label, 'needs');
   e.undo(); e.undo(); assert.equal(e.crossLinks[0].style, undefined);
+});
+
+test('a line that has to cross a branch line hops over it', () => {
+  const nodesById = { a: box(0, 0), b: box(0, 200) }, layout = { nodesById, structuralEdges: [{ from: { x: -300, y: 120 }, to: { x: 400, y: 120 } }] };
+  know(layout, false);
+  const line = { id: 'l', from: 'a', to: 'b' }, path = routeLink(nodesById, line, [line]);
+  assert.equal(path.hops.length, 1);
+  assert.ok(path.hops[0].every(([x, y]) => Math.abs(y - 120) <= 8));
 });

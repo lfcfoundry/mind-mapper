@@ -1,5 +1,5 @@
 // Getting a map back out: an indented list, a picture as SVG, and a map file of one branch. Pure functions.
-import { routeLink, wordsAt, trace } from '../browser/route.js';
+import { routeLink, wordsAt, trace, know } from '../browser/route.js';
 
 // The map as { nodes in outline order with their depth }, for the whole map or one branch.
 export function branchRows(nodes, fromId) {
@@ -49,18 +49,20 @@ export function toSvg(view, tokens) {
   out.push(`<svg xmlns="${'http:/' + '/www.w3.org/2000/svg'}" width="${Math.ceil(crop?.outWidth ?? b.width)}" height="${Math.ceil(crop?.outHeight ?? b.height)}" viewBox="${b.x} ${b.y} ${b.width} ${b.height}" font-family="system-ui, sans-serif" font-size="16">`);
   out.push(`<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" fill="${tokens.canvas}"/>`);
   for (const e of layout.structuralEdges) out.push(`<path d="${path(e, layout.direction, view.radial)}" fill="none" stroke="${view.color(e.childId) ?? tokens.connector}" stroke-width="1.75"/>`);
-  const words = [];
+  const words = []; know(layout, view.radial);
   for (const l of view.links) {
     if (!layout.nodesById[l.from] || !layout.nodesById[l.to]) continue;
     const route = routeLink(layout.nodesById, l, view.links), d = [], dash = l.style?.dash ?? 0, stroke = (l.style?.color && tokens.picks?.[l.style.color - 1]) || (tokens.muted ?? tokens.connector), at = (v) => Math.round(v * 10) / 10;
     trace({ moveTo: (x, y) => d.push(`M${at(x)} ${at(y)}`), lineTo: (x, y) => d.push(`L${at(x)} ${at(y)}`), quadraticCurveTo: (a, b, x, y) => d.push(`Q${at(a)} ${at(b)} ${at(x)} ${at(y)}`) }, route);
     out.push(`<path d="${d.join('')}" fill="none" stroke="${stroke}" stroke-width="${[1, 2.5, 4][l.style?.weight ?? 0]}"${dash === 2 ? '' : ` stroke-dasharray="${dash === 1 ? '.01 5' : dash === 3 ? '12 6' : '5 5'}"`}${dash === 1 ? ' stroke-linecap="round"' : ''}><title>${xml(l.type)}</title></path>`);
+    for (const arc of route.hops ?? []) out.push(`<path d="M${arc.map(([x, y]) => `${at(x)} ${at(y)}`).join('L')}" fill="none" stroke="${stroke}" stroke-width="${[1, 2.5, 4][l.style?.weight ?? 0]}"/>`);
     if (l.label && l.label !== l.type) { const [x, y] = wordsAt(layout.nodesById, l, view.links), w = l.label.length * 6.2 + 10; words.push(`<rect x="${at(x - w / 2)}" y="${at(y - 9)}" width="${at(w)}" height="18" fill="${tokens.canvas}" stroke="${stroke}"/><text x="${at(x)}" y="${at(y + 4)}" text-anchor="middle" font-size="12" fill="${tokens.ink}">${xml(l.label)}</text>`); }
   }
   for (const n of Object.values(layout.nodesById)) {
     const root = n.depth === 0;
-    out.push(`<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="6" fill="${root ? tokens.ink : tokens.surface}" stroke="${view.color(n.id) ?? tokens.border}"/>`);
-    view.lines(n.id).forEach((line, i) => out.push(`<text x="${n.x + 16}" y="${n.y + 14 + i * view.lineHeight + 13}" fill="${root ? tokens.canvas : tokens.ink}" xml:space="preserve">${xml(line)}</text>`));
+    if (root) out.push(`<rect x="${n.x - 5}" y="${n.y - 5}" width="${n.width + 10}" height="${n.height + 10}" rx="23" fill="none" stroke="${tokens.ink}" stroke-width="2"/>`);
+    out.push(`<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${root ? 18 : 6}" fill="${root ? tokens.ink : tokens.surface}" stroke="${view.color(n.id) ?? tokens.border}"/>`);
+    view.lines(n.id).forEach((line, i) => out.push(root ? `<text x="${n.x + n.width / 2}" y="${n.y + 40 + i * 28}" text-anchor="middle" font-size="20" font-weight="700" fill="${tokens.canvas}" xml:space="preserve">${xml(line)}</text>` : `<text x="${n.x + 16}" y="${n.y + 14 + i * view.lineHeight + 13}" fill="${root ? tokens.canvas : tokens.ink}" xml:space="preserve">${xml(line)}</text>`));
   }
   out.push(...words, '</svg>');
   return out.join('\n');

@@ -1,6 +1,6 @@
 import { createCommandHistory } from '../commands/history.js';
 import { layoutValidatedDocument, prepareLayoutTree } from '../layout/layout.js';
-import { measureLabel } from './measurement.js';
+import { measureLabel, measureRoot } from './measurement.js';
 import { fold, ITEM_KINDS, LINK_TYPES } from '../model/v2.js';
 // Outline order. A generator so a big map can build it in slices: it pauses (yield) when due() says the slice is used up; hierarchy() runs it to the end at once.
 function* hierarchySteps(document, due) {
@@ -67,7 +67,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     computeHidden(); const sizes = new Map(), ids = new Set();
     for (const node of current.document.nodes) {
       ids.add(node.id);
-      if (measurements.get(node.id)?.label !== node.label) measurements.set(node.id, { label: node.label, ...measureLabel(node.label, measure) });
+      if (measurements.get(node.id)?.label !== node.label) measurements.set(node.id, { label: node.label, ...(node.parentId === null ? measureRoot : measureLabel)(node.label, measure) });
       if (!hidden?.has(node.id)) sizes.set(node.id, measurements.get(node.id));
     }
     for (const id of measurements.keys()) if (!ids.has(id)) measurements.delete(id);

@@ -25,7 +25,7 @@ test('the SVG holds every topic', () => {
   const editor = filled(), nodes = editor.document.document.nodes;
   editor.place(nodes[2].id, 10, 20);
   const svg = toSvg({ layout: editor.layout, radial: false, lines: (id) => editor.measurement(id).lines, lineHeight: 22, color: () => null, links: [] }, { canvas: '#fff', surface: '#fff', ink: '#000', border: '#999', connector: '#888' });
-  assert.equal(svg.match(/<rect /g).length, nodes.length + 1); assert.match(svg, /&gt; nor a path|nor a path/);
+  assert.equal(svg.match(/<rect /g).length, nodes.length + 2); assert.match(svg, /&gt; nor a path|nor a path/);
   const cut = toSvg({ layout: editor.layout, crop: { x: 5, y: 6, width: 200, height: 100, outWidth: 400, outHeight: 200 }, radial: false, lines: (id) => editor.measurement(id).lines, lineHeight: 22, color: () => null, links: [] }, { canvas: '#fff', surface: '#fff', ink: '#000', border: '#999', connector: '#888' });
   assert.match(cut, /width="400" height="200" viewBox="5 6 200 100"/);
 });

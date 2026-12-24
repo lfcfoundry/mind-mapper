@@ -1,5 +1,5 @@
 // Where a dotted line between two topics runs: around every topic in the way, never through or under one. Pure functions.
-const PAD = 12, TURN = 24, MOST = 90, ROUTED = 40, STEPS = 24; // clearance around topics, cost of a bend, most topics routed around (beyond it the line is straight)
+const PAD = 12, TURN = 24, MOST = 90, ROUTED = 40, STEPS = 24, HOP = 7; // clearance around topics, cost of a bend, most topics routed around (beyond it the line is straight)
 function crosses(r, ax, ay, bx, by) { // does the segment pass through the inside of r?
   let t0 = 0, t1 = 1; const dx = bx - ax, dy = by - ay;
   const p = [-dx, dx, -dy, dy], q = [ax - r.x0 - .5, r.x1 - .5 - ax, ay - r.y0 - .5, r.y1 - .5 - ay];
@@ -41,13 +41,12 @@ function curve(p, sa, q, sb, more = 0) {
   if (sa === sb) {
     const axis = ux ? 0 : 1, way = ux + uy, reach = more + 26 + Math.min(50, Math.hypot(q[0] - p[0], q[1] - p[1]) * .1), edge = way * Math.max(way * p[axis], way * q[axis]) + way * reach * 1.33;
     c1 = [...p]; c2 = [...q]; c1[axis] = c2[axis] = edge;
+    if (more >= 80) { c1[axis] = c2[axis] = way * Math.max(way * p[axis], way * q[axis]) + way * reach; return dense([p, c1, c2, q]); } // far out, straight sides read better than a huge arc
   } else {
     const h = Math.max(24, Math.abs(ux ? q[0] - p[0] : q[1] - p[1]) / 2);
     c1 = [p[0] + ux * h, p[1] + uy * h]; c2 = [q[0] + vx * h, q[1] + vy * h];
   }
-  const path = [];
-  for (let i = 0; i <= STEPS; i += 1) { const t = i / STEPS, m = 1 - t, a = m * m * m, b = 3 * m * m * t, c = 3 * m * t * t, d = t * t * t; path.push([a * p[0] + b * c1[0] + c * c2[0] + d * q[0], a * p[1] + b * c1[1] + c * c2[1] + d * q[1]]); }
-  return path;
+  return sample(p, c1, c2, q, STEPS);
 }
 const clear = (path, rects) => path.every((p, i) => !i || !rects.some((r) => crosses(r, path[i - 1][0], path[i - 1][1], p[0], p[1])));
 function facing(a, b) {
@@ -60,31 +59,112 @@ function around(nodes, a, b) { // the topics close enough to be in the way, or n
   for (const id in nodes) { const n = nodes[id]; if (n.x < x1 && n.x + n.width > x0 && n.y < y1 && n.y + n.height > y0 && near.push(n) > MOST) return null; }
   return near;
 }
+// The map's own branch lines, as points, so that the other lines can steer away from them and hop over them.
+const branches = new WeakMap();
+export function know(layout, radial) {
+  if (branches.has(layout.nodesById)) return;
+  branches.set(layout.nodesById, layout.structuralEdges.map(({ from: a, to: b, route }) => {
+    const dx = b.x - a.x, dy = b.y - a.y, how = route ?? (layout.direction === 'thread' ? 'thread' : null), ends = [[a.x, a.y], [b.x, b.y]];
+    if (how === 'thread') return boxed(dx > 1 ? [ends[0], [a.x, b.y], ends[1]] : ends);
+    if (how === 'bus') return boxed([ends[0], [a.x, a.y + 26], [b.x, a.y + 26], ends[1]]);
+    if (how === 'spine') return boxed([ends[0], [b.x, a.y], ends[1]]);
+    if (radial || Math.abs(dx) <= 1 || Math.abs(dy) <= 1) return boxed(ends);
+    const wide = Math.abs(dx) >= Math.abs(dy);
+    return boxed(sample(ends[0], wide ? [a.x + dx / 2, a.y] : [a.x, a.y + dy / 2], wide ? [a.x + dx / 2, b.y] : [b.x, a.y + dy / 2], ends[1], 12));
+  }));
+}
+function sample(p, c1, c2, q, steps) {
+  const path = [];
+  for (let i = 0; i <= steps; i += 1) { const t = i / steps, m = 1 - t, a = m * m * m, b = 3 * m * m * t, c = 3 * m * t * t, d = t * t * t; path.push([a * p[0] + b * c1[0] + c * c2[0] + d * q[0], a * p[1] + b * c1[1] + c * c2[1] + d * q[1]]); }
+  return path;
+}
+const dense = (corners) => corners.flatMap((p, i) => (i ? Array.from({ length: 8 }, (_, k) => [corners[i - 1][0] + (p[0] - corners[i - 1][0]) * (k + 1) / 8, corners[i - 1][1] + (p[1] - corners[i - 1][1]) * (k + 1) / 8]) : [p]));
+function boxed(path) {
+  const xs = path.map((p) => p[0]), ys = path.map((p) => p[1]);
+  return { path, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+// How far along path it crosses any of the lines, leaving out the two ends where lines meet at a topic.
+function crossings(path, lines, end = 16, most = Infinity) {
+  const me = boxed(path), near = lines.filter((l) => l.x0 < me.x1 && l.x1 > me.x0 - 1 && l.y0 < me.y1 && l.y1 > me.y0 - 1), found = []; let gone = 0;
+  for (let i = 1; i < path.length; i += 1) {
+    const [ax, ay] = path[i - 1], dx = path[i][0] - ax, dy = path[i][1] - ay, len = Math.hypot(dx, dy);
+    const bx = path[i][0], by = path[i][1], lx = Math.min(ax, bx), hx = Math.max(ax, bx), ly = Math.min(ay, by), hy = Math.max(ay, by);
+    if (found.length > most) break;
+    for (const { path: other, x0, y0, x1, y1 } of near) if (lx <= x1 && hx >= x0 && ly <= y1 && hy >= y0) for (let j = 1; j < other.length; j += 1) {
+      const [cx, cy] = other[j - 1], ex = other[j][0] - cx, ey = other[j][1] - cy, turn = dx * ey - dy * ex; if (!turn) continue;
+      const t = ((cx - ax) * ey - (cy - ay) * ex) / turn, u = ((cx - ax) * dy - (cy - ay) * dx) / turn;
+      if (t >= 0 && t < 1 && u >= 0 && u < 1) found.push(gone + t * len);
+    }
+    gone += len;
+  }
+  return found.filter((s) => s > end && s < gone - end).sort((a, b) => a - b);
+}
+// The same path with a small bridge wherever it crosses another line, so that crossing does not read as joining. .hops lists the bridges.
+function hop(path, at) {
+  if (!at.length) return path;
+  const spans = [];
+  for (const s of at) { const last = spans[spans.length - 1]; if (last && s - HOP <= last[1] + 2) last[1] = s + HOP; else spans.push([s - HOP, s + HOP]); }
+  const out = [], hops = []; let gone = 0, next = 0;
+  for (let i = 0; i < path.length; i += 1) {
+    const from = gone; if (i) gone += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    while (next < spans.length && spans[next][0] <= gone && i) {
+      const [s0, s1] = spans[next], a = spot(path, s0), b = spot(path, s1), half = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2 || 1, ux = (b[0] - a[0]) / half / 2, uy = (b[1] - a[1]) / half / 2;
+      let nx = uy, ny = -ux; if (ny > .01 || (Math.abs(ny) <= .01 && nx < 0)) { nx = -nx; ny = -ny; }
+      const arc = [];
+      for (let k = 0; k <= 8; k += 1) { const w = Math.PI * k / 8, x = half * (1 - Math.cos(w)), y = HOP * Math.sin(w); arc.push([a[0] + ux * x + nx * y, a[1] + uy * x + ny * y]); }
+      hops.push(arc); out.push(...arc); next += 1;
+    }
+    if (!spans.some(([s0, s1]) => gone >= s0 && gone <= s1) || !i) out.push(path[i]);
+  }
+  out.hops = hops; return out;
+}
+function spot(path, s) {
+  for (let i = 1; i < path.length; i += 1) { const l = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]); if (s <= l && l) return [path[i - 1][0] + (path[i][0] - path[i - 1][0]) * s / l, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * s / l]; s -= l; }
+  return path[path.length - 1];
+}
+// Where along an edge lines may attach: all of it, or the half facing the other end when a branch line holds the middle.
+function span(trunk, n, side, other) {
+  const [x, y] = port(n, side, .5);
+  if (!trunk.some(({ path }) => [path[0], path[path.length - 1]].some((p) => Math.abs(p[0] - x) < 1 && Math.abs(p[1] - y) < 1))) return [0, 1];
+  const after = side === 'R' || side === 'L' ? other.y + other.height / 2 > y : other.x + other.width / 2 > x;
+  return after ? [.55, 1] : [0, .45];
+}
+const within = ([lo, hi], share) => lo + (hi - lo) * share;
 // Works out the first ROUTED lines together, so that lines sharing an edge of a topic get their own places along it.
 function arrange(nodes, links) {
-  const paths = new Map(), drawn = [], slots = new Map(), wider = new Map();
+  const paths = new Map(), drawn = [], slots = new Map(), wider = new Map(), trunk = branches.get(nodes) ?? [], laid = [];
   for (const l of links) {
     const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
     if (paths.size + drawn.length >= ROUTED) break;
     const near = around(nodes, a, b); if (!near) { paths.set(l.id, plain(a, b)); continue; }
-    const rects = near.map((n) => grow(n, n === a || n === b ? -1 : 4));
+    const rects = near.map((n) => grow(n, n === a || n === b ? -1 : n.depth === 0 ? 10 : 4)); // the center topic has an outer ring
     const straight = facing(a, b), tight = Math.max(b.y - a.y - a.height, a.y - b.y - b.height) < 40 && a.x < b.x + b.width && b.x < a.x + a.width; // stacked close: an arc leaves room for words
-    const sides = [...(tight ? [] : [straight]), ['R', 'R'], ['L', 'L'], ['B', 'B'], ['T', 'T'], straight].find(([sa, sb]) => clear(curve(port(a, sa, .5), sa, port(b, sb, .5), sb), rects));
+    let sides = null, mid = null, bulge = 0, fewest = Infinity, chosen = null; // of the clear shapes, the one crossing the fewest lines
+    for (const [sa, sb, more] of [...(tight ? [] : [straight]), ['L', 'L', -22], ['R', 'R'], ['L', 'L'], ['B', 'B'], ['T', 'T'], straight, ...['R', 'L', 'B', 'T'].flatMap((s) => [[s, s, 80], [s, s, 170], [s, s, 260]])]) {
+      const toll = more > 0 ? more / 110 : 0; if (toll >= fewest) continue;
+      const at = [within(span(trunk, a, sa, b), .5), within(span(trunk, b, sb, a), .5)], shape = curve(port(a, sa, at[0]), sa, port(b, sb, at[1]), sb, more); if (!clear(shape, rects)) continue;
+      const most = fewest - toll + 2, count = crossings(shape, trunk, 24, most).length + crossings(shape, laid, 24, most).length + toll; // swinging wide is worth it only to save a crossing
+      if (count < fewest) { fewest = count; sides = [sa, sb]; bulge = more ?? 0; chosen = shape; mid = at; }
+      if (!count) break;
+    }
+    if (chosen) laid.push(boxed(chosen));
     if (!sides) { const found = search(a, b, near); paths.set(l.id, found ? [pull(found[0], a), ...found, pull(found[found.length - 1], b)] : plain(a, b)); continue; }
-    const line = { l, a, b, sides, rects, f: [.5, .5] }; drawn.push(line);
+    const line = { l, a, b, sides, bulge, rects, mid, f: [...mid] }; drawn.push(line);
     [[l.from, b], [l.to, a]].forEach(([id, other], end) => {
       const key = id + sides[end]; if (!slots.has(key)) slots.set(key, []);
-      slots.get(key).push({ line, end, at: sides[end] === 'R' || sides[end] === 'L' ? other.y + other.height / 2 : other.x + other.width / 2 });
+      slots.get(key).push({ line, end, room: span(trunk, nodes[id], sides[end], other), at: sides[end] === 'R' || sides[end] === 'L' ? other.y + other.height / 2 : other.x + other.width / 2 });
     });
   }
-  for (const list of slots.values()) list.sort((p, q) => p.at - q.at).forEach((s, i) => { s.line.f[s.end] = (i + 1) / (list.length + 1); });
-  for (const { l, a, b, sides: [sa, sb], rects, f } of drawn) {
-    const spread = curve(port(a, sa, f[0]), sa, port(b, sb, f[1]), sb);
-    const ok = clear(spread, rects), from = port(a, sa, ok ? f[0] : .5), to = port(b, sb, ok ? f[1] : .5);
-    paths.set(l.id, ok ? spread : curve(from, sa, to, sb));
-    if (sa === sb) wider.set(l.id, [35, 70, 105].map((more) => curve(from, sa, to, sb, more)).filter((p) => clear(p, rects)));
+  for (const list of slots.values()) list.sort((p, q) => p.at - q.at).forEach((s, i) => { s.line.f[s.end] = within(s.room, (i + 1) / (list.length + 1)); });
+  for (const { l, a, b, sides: [sa, sb], bulge, rects, mid, f } of drawn) {
+    const spread = curve(port(a, sa, f[0]), sa, port(b, sb, f[1]), sb, bulge);
+    const ok = clear(spread, rects), from = port(a, sa, ok ? f[0] : mid[0]), to = port(b, sb, ok ? f[1] : mid[1]);
+    paths.set(l.id, ok ? spread : curve(from, sa, to, sb, bulge));
+    if (sa === sb) wider.set(l.id, [35, 70, 105].map((more) => curve(from, sa, to, sb, bulge + more)).filter((p) => clear(p, rects)));
   }
-  return { paths, words: placeWords(nodes, links, paths, wider) };
+  const words = placeWords(nodes, links, paths, wider), over = [...trunk];
+  for (const l of links) { const path = paths.get(l.id); if (!path) continue; paths.set(l.id, hop(path, crossings(path, over))); over.push(boxed(path)); }
+  return { paths, words };
 }
 // Words get a spot on their own line, as free of other lines, topics and words as can be; an arc may swing out further to find one.
 function placeWords(nodes, links, paths, wider) {
@@ -121,7 +201,8 @@ export function wordsAt(nodes, link, links) {
   return cache.get(nodes).words.get(link.id) ?? along(path, .5);
 }
 /** The map's bounds, widened so that no line or words are cut off. */
-export function withLines({ bounds: b, nodesById }, links) {
+export function withLines(layout, links, radial) {
+  const { bounds: b, nodesById } = layout; know(layout, radial);
   let x0 = b.x, y0 = b.y, x1 = b.x + b.width, y1 = b.y + b.height, left = ROUTED;
   for (const l of links) {
     if (!nodesById[l.from] || !nodesById[l.to] || left-- <= 0) continue;
