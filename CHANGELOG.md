@@ -2,6 +2,7 @@
 
 ## 0.34.0 (2026.12.23)
 - Better: dotted lines are smooth curves with their own place on each topic, so they no longer pile into one line.
+- Better: words on a line sit on a clear plate, on their own line and away from the others.
 - New: long dashes, a very thick line, round dots and clearer words on lines.
 - Fixed: Fit map and whole-map pictures no longer cut off lines.
 

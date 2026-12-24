@@ -1,5 +1,5 @@
 // Getting a map back out: an indented list, a picture as SVG, and a map file of one branch. Pure functions.
-import { routeLink, halfway, trace } from '../browser/route.js';
+import { routeLink, wordsAt, trace } from '../browser/route.js';
 
 // The map as { nodes in outline order with their depth }, for the whole map or one branch.
 export function branchRows(nodes, fromId) {
@@ -55,7 +55,7 @@ export function toSvg(view, tokens) {
     const route = routeLink(layout.nodesById, l, view.links), d = [], dash = l.style?.dash ?? 0, stroke = (l.style?.color && tokens.picks?.[l.style.color - 1]) || (tokens.muted ?? tokens.connector), at = (v) => Math.round(v * 10) / 10;
     trace({ moveTo: (x, y) => d.push(`M${at(x)} ${at(y)}`), lineTo: (x, y) => d.push(`L${at(x)} ${at(y)}`), quadraticCurveTo: (a, b, x, y) => d.push(`Q${at(a)} ${at(b)} ${at(x)} ${at(y)}`) }, route);
     out.push(`<path d="${d.join('')}" fill="none" stroke="${stroke}" stroke-width="${[1, 2.5, 4][l.style?.weight ?? 0]}"${dash === 2 ? '' : ` stroke-dasharray="${dash === 1 ? '.01 5' : dash === 3 ? '12 6' : '5 5'}"`}${dash === 1 ? ' stroke-linecap="round"' : ''}><title>${xml(l.type)}</title></path>`);
-    if (l.label && l.label !== l.type) { const [x, y] = halfway(route); words.push(`<text x="${at(x)}" y="${at(y + 4)}" text-anchor="middle" font-size="12" fill="${tokens.ink}" stroke="${tokens.canvas}" stroke-width="4" paint-order="stroke">${xml(l.label)}</text>`); }
+    if (l.label && l.label !== l.type) { const [x, y] = wordsAt(layout.nodesById, l, view.links), w = l.label.length * 6.2 + 10; words.push(`<rect x="${at(x - w / 2)}" y="${at(y - 9)}" width="${at(w)}" height="18" fill="${tokens.canvas}" stroke="${stroke}"/><text x="${at(x)}" y="${at(y + 4)}" text-anchor="middle" font-size="12" fill="${tokens.ink}">${xml(l.label)}</text>`); }
   }
   for (const n of Object.values(layout.nodesById)) {
     const root = n.depth === 0;

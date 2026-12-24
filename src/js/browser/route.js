@@ -36,10 +36,10 @@ function plain(a, b) { return [[a.x + a.width / 2, a.y + a.height / 2], [b.x + b
 const OUT = { R: [1, 0], L: [-1, 0], B: [0, 1], T: [0, -1] };
 const port = (n, side, f) => (side === 'R' ? [n.x + n.width, n.y + n.height * f] : side === 'L' ? [n.x, n.y + n.height * f] : side === 'B' ? [n.x + n.width * f, n.y + n.height] : [n.x + n.width * f, n.y]);
 // A smooth curve that leaves and arrives square to its edges: an S between facing sides, an arc out and back between like sides.
-function curve(p, sa, q, sb) {
+function curve(p, sa, q, sb, more = 0) {
   const [ux, uy] = OUT[sa], [vx, vy] = OUT[sb]; let c1, c2;
   if (sa === sb) {
-    const axis = ux ? 0 : 1, way = ux + uy, reach = 26 + Math.min(50, Math.hypot(q[0] - p[0], q[1] - p[1]) * .1), edge = way * Math.max(way * p[axis], way * q[axis]) + way * reach * 1.33;
+    const axis = ux ? 0 : 1, way = ux + uy, reach = more + 26 + Math.min(50, Math.hypot(q[0] - p[0], q[1] - p[1]) * .1), edge = way * Math.max(way * p[axis], way * q[axis]) + way * reach * 1.33;
     c1 = [...p]; c2 = [...q]; c1[axis] = c2[axis] = edge;
   } else {
     const h = Math.max(24, Math.abs(ux ? q[0] - p[0] : q[1] - p[1]) / 2);
@@ -62,7 +62,7 @@ function around(nodes, a, b) { // the topics close enough to be in the way, or n
 }
 // Works out the first ROUTED lines together, so that lines sharing an edge of a topic get their own places along it.
 function arrange(nodes, links) {
-  const paths = new Map(), drawn = [], slots = new Map();
+  const paths = new Map(), drawn = [], slots = new Map(), wider = new Map();
   for (const l of links) {
     const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
     if (paths.size + drawn.length >= ROUTED) break;
@@ -80,35 +80,63 @@ function arrange(nodes, links) {
   for (const list of slots.values()) list.sort((p, q) => p.at - q.at).forEach((s, i) => { s.line.f[s.end] = (i + 1) / (list.length + 1); });
   for (const { l, a, b, sides: [sa, sb], rects, f } of drawn) {
     const spread = curve(port(a, sa, f[0]), sa, port(b, sb, f[1]), sb);
-    paths.set(l.id, clear(spread, rects) ? spread : curve(port(a, sa, .5), sa, port(b, sb, .5), sb));
+    const ok = clear(spread, rects), from = port(a, sa, ok ? f[0] : .5), to = port(b, sb, ok ? f[1] : .5);
+    paths.set(l.id, ok ? spread : curve(from, sa, to, sb));
+    if (sa === sb) wider.set(l.id, [35, 70, 105].map((more) => curve(from, sa, to, sb, more)).filter((p) => clear(p, rects)));
   }
-  return paths;
+  return { paths, words: placeWords(nodes, links, paths, wider) };
+}
+// Words get a spot on their own line, as free of other lines, topics and words as can be; an arc may swing out further to find one.
+function placeWords(nodes, links, paths, wider) {
+  const words = new Map(), taken = [], cards = Object.values(nodes).map((n) => grow(n, 2));
+  const length = (path) => path.reduce((sum, p, i) => (i ? sum + Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]) : 0), 0);
+  const named = links.filter((l) => paths.has(l.id) && l.label && l.label !== l.type).sort((p, q) => length(paths.get(p.id)) - length(paths.get(q.id)));
+  for (const l of named) {
+    const w = l.label.length * 9 + 14; let best = null;
+    [paths.get(l.id), ...(wider.get(l.id) ?? [])].forEach((path, out) => {
+      for (const t of [.5, .38, .62, .25, .75, .12, .88]) for (const side of [0, .35, -.35]) {
+        const [px, py] = along(path, t), x = px + side * w, box = { x0: x - w / 2, y0: py - 13, x1: x + w / 2, y1: py + 13 };
+        const hits = (r) => r.x0 < box.x1 && r.x1 > box.x0 && r.y0 < box.y1 && r.y1 > box.y0;
+        let score = out * 1.5 + Math.abs(t - .5) + Math.abs(side) + 20 * (cards.filter(hits).length + taken.filter(hits).length);
+        for (const [id, other] of paths) if (id !== l.id && !clear(other, [box])) score += 4;
+        if (!best || score < best.score) best = { score, path, at: [x, py], box };
+      }
+    });
+    paths.set(l.id, best.path); words.set(l.id, best.at); taken.push(best.box);
+  }
+  return words;
 }
 const cache = new WeakMap(); // per layout: routes are worked out once, not on every frame
 /** Points [[x, y], ...] of a line {id, from, to}. nodes: the layout's nodesById; links: every line on the map. */
 export function routeLink(nodes, link, links) {
   let known = cache.get(nodes);
-  if (!known || known.links !== links) cache.set(nodes, known = { links, paths: arrange(nodes, links) });
+  if (!known || known.links !== links) cache.set(nodes, known = { links, ...arrange(nodes, links) });
   let path = known.paths.get(link.id);
   if (!path) known.paths.set(link.id, path = plain(nodes[link.from], nodes[link.to]));
   return path;
 }
-/** The map's bounds, widened so that no line is cut off. */
+/** Where a line's words go. */
+export function wordsAt(nodes, link, links) {
+  const path = routeLink(nodes, link, links);
+  return cache.get(nodes).words.get(link.id) ?? along(path, .5);
+}
+/** The map's bounds, widened so that no line or words are cut off. */
 export function withLines({ bounds: b, nodesById }, links) {
   let x0 = b.x, y0 = b.y, x1 = b.x + b.width, y1 = b.y + b.height, left = ROUTED;
   for (const l of links) {
     if (!nodesById[l.from] || !nodesById[l.to] || left-- <= 0) continue;
-    const path = routeLink(nodesById, l, links), [mx, my] = halfway(path), half = l.label && l.label !== l.type ? l.label.length * 4 + 8 : 0; // the words stick out past the line
-    for (const [x, y] of [...path, [mx - half, my], [mx + half, my]]) { x0 = Math.min(x0, x - 8); y0 = Math.min(y0, y - 8); x1 = Math.max(x1, x + 8); y1 = Math.max(y1, y + 8); }
+    const points = [...routeLink(nodesById, l, links)];
+    if (l.label && l.label !== l.type) { const [x, y] = wordsAt(nodesById, l, links), half = l.label.length * 5.5 + 10; points.push([x - half, y - 14], [x + half, y + 14]); }
+    for (const [x, y] of points) { x0 = Math.min(x0, x - 8); y0 = Math.min(y0, y - 8); x1 = Math.max(x1, x + 8); y1 = Math.max(y1, y + 8); }
   }
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
-/** The point halfway along a route, for its words. */
-export function halfway(path) {
+/** The point a share t of the way along a route. */
+export function along(path, t) {
   const len = (i) => Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
   let total = 0; for (let i = 1; i < path.length; i += 1) total += len(i);
-  let left = total / 2;
-  for (let i = 1; i < path.length; i += 1) { const l = len(i); if (left <= l && l) { const t = left / l; return [path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t]; } left -= l; }
+  let left = total * t;
+  for (let i = 1; i < path.length; i += 1) { const l = len(i); if (left <= l && l) { const s = left / l; return [path[i - 1][0] + (path[i][0] - path[i - 1][0]) * s, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * s]; } left -= l; }
   return path[0];
 }
 /** Draws the route with rounded bends into a canvas path (or anything with moveTo, lineTo, quadraticCurveTo). */

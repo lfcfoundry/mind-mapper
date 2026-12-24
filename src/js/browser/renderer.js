@@ -1,4 +1,4 @@
-import { routeLink, halfway, trace } from './route.js';
+import { routeLink, wordsAt, trace } from './route.js';
 import { FONT, LINE_HEIGHT } from './measurement.js';
 import { VISUAL_TOKENS } from './visual-tokens.js';
 import { viewportToWorld } from './viewport.js';
@@ -43,7 +43,7 @@ function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sl
     g.paths.push(path);
     const [px, py] = path[path.length - 2], [x1, y1] = path[path.length - 1];
     if (l.directed && words) heads.push(x1, y1, Math.atan2(y1 - py, x1 - px), color);
-    const word = linkWords(l); if (words && word) plates.push(word, ...halfway(path), color);
+    const word = linkWords(l); if (words && word) plates.push(word, ...wordsAt(nodes, l, links), color);
   }
   for (const g of groups.values()) {
     const width = [1.5, 3, 5][g.weight], dots = g.dash === 1;
@@ -57,8 +57,11 @@ function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sl
   context.lineCap = 'butt';
   context.setLineDash([]);
   const r = 9 * k; for (let i = 0; i < heads.length; i += 4) { const x = heads[i], y = heads[i + 1], ang = heads[i + 2]; context.fillStyle = heads[i + 3]; context.beginPath(); context.moveTo(x, y); context.lineTo(x - r * Math.cos(ang - .4), y - r * Math.sin(ang - .4)); context.lineTo(x - r * Math.cos(ang + .4), y - r * Math.sin(ang + .4)); context.closePath(); context.fill(); }
-  context.lineJoin = 'round'; context.lineWidth = 4 * k; context.strokeStyle = tokens.canvas; // words get a ring of the background color instead of a box
-  for (let i = 0; i < plates.length; i += 4) { context.strokeText(plates[i], plates[i + 1], plates[i + 2]); context.fillStyle = plates[i + 3]; context.fillText(plates[i], plates[i + 1], plates[i + 2]); }
+  context.lineWidth = k; // words sit on a solid plate edged in their line's color
+  for (let i = 0; i < plates.length; i += 4) {
+    const word = plates[i], lx = plates[i + 1], ly = plates[i + 2], w = context.measureText(word).width + 10 * k;
+    context.fillStyle = tokens.canvas; context.fillRect(lx - w / 2, ly - 8 * k, w, 16 * k); context.strokeStyle = plates[i + 3]; context.strokeRect(lx - w / 2, ly - 8 * k, w, 16 * k); context.fillStyle = plates[i + 3]; context.fillText(word, lx, ly);
+  }
   context.restore();
 }
 // The words on a line: your own if you typed some; a plain dotted line has none.
