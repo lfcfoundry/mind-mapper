@@ -56,10 +56,21 @@ function workerBody() {
     for (let i = 0, n = 0; i < N.length; i += 6, n += 1) {
       const x = N[i], y = N[i + 1], w = N[i + 2], h = N[i + 3], d = N[i + 4], flags = N[i + 5];
       if (x + w < top.x || y + h < top.y || x > bot.x || y > bot.y) continue;
-      const lines = flags >> 1, selected = (flags & 1) === 1, r = Math.min(8, h / 2);
+      const lines = flags >> 1, selected = (flags & 1) === 1, r = Math.min(d === 0 ? 34 : 8, h / 2);
       const tint = BR[n] >= 0 ? colors[BR[n] % colors.length] : null;
-      const fillColor = d === 0 ? t.rootSurface : t.surface;
-      if (!selected && !(tint && d === 1)) {
+      const fillColor = t.surface;
+      if (d === 0) {
+        // The center: a pill in a ring of the branch colors, as the page draws it.
+        let arms = 0; for (let k = 0; k < BR.length; k++) if (BR[k] >= arms) arms = BR[k] + 1;
+        const parts = Math.min(colors.length, arms), around = 2 * (w - 2 * r) + 2 * (h - 2 * r) + 2 * Math.PI * r;
+        g.fillStyle = fillColor; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); g.lineWidth = Math.max(6, 2 / S);
+        for (let k = 0; k < Math.max(1, parts); k++) {
+          g.strokeStyle = parts ? colors[k] : t.ink; g.setLineDash(parts > 1 ? [around / parts - 4, around - around / parts + 4] : []); g.lineDashOffset = -k * around / parts;
+          g.beginPath(); g.roundRect(x, y, w, h, r); g.stroke();
+        }
+        g.setLineDash([]); g.lineDashOffset = 0;
+        if (selected) { const off = 3 + 5 / S; g.strokeStyle = t.accent; g.lineWidth = 2 / S; g.beginPath(); g.roundRect(x - off, y - off, w + 2 * off, h + 2 * off, r + off); g.stroke(); }
+      } else if (!selected && !(tint && d === 1)) {
         const strokeColor = tint || t.border, lw = (d === 0 ? 2 : tint ? 2 : 1) / S, key = strokeColor + '|' + lw;
         let f = fills.get(fillColor); if (!f) fills.set(fillColor, f = new Path2D());
         let st = strokes.get(key); if (!st) strokes.set(key, st = { color: strokeColor, width: lw, path: new Path2D() });

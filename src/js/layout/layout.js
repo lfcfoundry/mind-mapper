@@ -291,14 +291,15 @@ function* composedLayoutSteps(tree, dimensions, direction, options, due) {
 }
 
 // "thread": the map grows downward. A run of single children stays in one column; it steps right only under the center or where it forks.
-function* threadLayoutSteps(tree, dimensions, options, due) {
+function* threadLayoutSteps(tree, dimensions, options, due, center = false) {
   const xById = new Map([[tree.preorder[0], 0]]), yById = new Map();
   let y = 0, ticks = 0;
   const stack = [tree.preorder[0]];
   while (stack.length) {
     if ((++ticks & 2047) === 0 && due()) yield;
-    const id = stack.pop(), childIds = tree.childrenById.get(id), step = ticks === 1 || childIds.length > 1 ? 30 : 0;
-    yById.set(id, y); y += dimensions.get(id).height + 14;
+    const id = stack.pop(), childIds = tree.childrenById.get(id), // The center has more room under it (its ring and selection outline), and its line leaves from the flat part of its rounded end.
+    step = center && ticks === 1 ? 60 : ticks === 1 || childIds.length > 1 ? 30 : 0;
+    yById.set(id, y); y += dimensions.get(id).height + (center && ticks === 1 ? 32 : 14);
     for (let i = childIds.length - 1; i >= 0; i -= 1) { xById.set(childIds[i], xById.get(id) + step); stack.push(childIds[i]); }
   }
   const nodesById = yield* buildPositionMapSteps(tree, dimensions, (id) => ({ x: xById.get(id), y: yById.get(id) }), due);
@@ -307,8 +308,8 @@ function* threadLayoutSteps(tree, dimensions, options, due) {
     if ((++ticks & 2047) === 0 && due()) yield;
     const parent = nodesById[parentId];
     for (const childId of tree.childrenById.get(parentId)) {
-      const child = nodesById[childId], same = child.x === parent.x;
-      edges.push({ parentId, childId, from: { x: parent.x + 14, y: parent.y + parent.height }, to: same ? { x: child.x + 14, y: child.y } : { x: child.x, y: child.y + child.height / 2 } });
+      const child = nodesById[childId], same = child.x === parent.x, out = center && parentId === tree.preorder[0] ? 44 : 14;
+      edges.push({ parentId, childId, from: { x: parent.x + out, y: parent.y + parent.height }, to: same ? { x: child.x + 14, y: child.y } : { x: child.x, y: child.y + child.height / 2 } });
     }
   }
   const bounds = getBounds(nodesById, tree.preorder, options.margin);
@@ -317,7 +318,7 @@ function* threadLayoutSteps(tree, dimensions, options, due) {
 }
 
 function* directionalLayoutSteps(tree, dimensions, direction, options, due) {
-  if (direction === "thread") return yield* threadLayoutSteps(tree, dimensions, options, due);
+  if (direction === "thread") return yield* threadLayoutSteps(tree, dimensions, options, due, true);
   if (COMPOSED.includes(direction)) return yield* composedLayoutSteps(tree, dimensions, direction, options, due);
   const horizontal = direction === "left-to-right" || direction === "right-to-left";
   let ticks = 0;
