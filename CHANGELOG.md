@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.0 (2026.12.23)
+- Better: dotted lines are smooth curves with their own place on each topic, so they no longer pile into one line.
+- New: long dashes, a very thick line, round dots and clearer words on lines.
+- Fixed: Fit map and whole-map pictures no longer cut off lines.
+
 ## 0.33.0 (2026.12.23)
 - New: pick several topics (Shift-click, Shift-drag a box, or "Pick several") and move or drop them together.
 

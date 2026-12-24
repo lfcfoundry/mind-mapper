@@ -52,9 +52,9 @@ export function toSvg(view, tokens) {
   const words = [];
   for (const l of view.links) {
     if (!layout.nodesById[l.from] || !layout.nodesById[l.to]) continue;
-    const route = routeLink(layout.nodesById, l.from, l.to), d = [], dash = l.style?.dash ?? 0, stroke = (l.style?.color && tokens.picks?.[l.style.color - 1]) || (tokens.muted ?? tokens.connector), at = (v) => Math.round(v * 10) / 10;
+    const route = routeLink(layout.nodesById, l, view.links), d = [], dash = l.style?.dash ?? 0, stroke = (l.style?.color && tokens.picks?.[l.style.color - 1]) || (tokens.muted ?? tokens.connector), at = (v) => Math.round(v * 10) / 10;
     trace({ moveTo: (x, y) => d.push(`M${at(x)} ${at(y)}`), lineTo: (x, y) => d.push(`L${at(x)} ${at(y)}`), quadraticCurveTo: (a, b, x, y) => d.push(`Q${at(a)} ${at(b)} ${at(x)} ${at(y)}`) }, route);
-    out.push(`<path d="${d.join('')}" fill="none" stroke="${stroke}" stroke-width="${l.style?.weight ? 2.5 : 1}"${dash === 2 ? '' : ` stroke-dasharray="${dash === 1 ? '1.5 4' : '5 5'}"`}><title>${xml(l.type)}</title></path>`);
+    out.push(`<path d="${d.join('')}" fill="none" stroke="${stroke}" stroke-width="${[1, 2.5, 4][l.style?.weight ?? 0]}"${dash === 2 ? '' : ` stroke-dasharray="${dash === 1 ? '.01 5' : dash === 3 ? '12 6' : '5 5'}"`}${dash === 1 ? ' stroke-linecap="round"' : ''}><title>${xml(l.type)}</title></path>`);
     if (l.label && l.label !== l.type) { const [x, y] = halfway(route); words.push(`<text x="${at(x)}" y="${at(y + 4)}" text-anchor="middle" font-size="12" fill="${tokens.ink}" stroke="${tokens.canvas}" stroke-width="4" paint-order="stroke">${xml(l.label)}</text>`); }
   }
   for (const n of Object.values(layout.nodesById)) {

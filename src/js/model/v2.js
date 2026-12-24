@@ -16,7 +16,7 @@ const ITEM_FIELDS = ["id", "kind", "text", "note", "status"];
 const LINK_FIELDS = ["id", "from", "to", "type", "order", "label", "direction"];
 const NOTE_MAX = 10_000, STATUS_MAX = 64;
 // How a dotted line looks travels at the end of its id, the one place every earlier version accepts, ignores and writes back unchanged.
-const LINE = /~line:([0-2]),([01]),([0-4]),([01])$/;
+const LINE = /~line:([0-3]),([0-2]),([0-4]),([01])$/;
 const lineSuffix = (s) => (s && (s.dash || s.weight || s.color || s.all) ? `~line:${s.dash},${s.weight},${s.color},${s.all}` : "");
 
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);

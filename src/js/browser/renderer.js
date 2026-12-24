@@ -38,7 +38,7 @@ function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sl
     if (focusId && l.from !== focusId && l.to !== focusId) continue; // Focus mode: only links of the chosen topic are drawn
     const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
     if (Math.max(a.x + a.width, b.x + b.width) + 200 < top.x || Math.min(a.x, b.x) - 200 > bottom.x || Math.max(a.y + a.height, b.y + b.height) + 120 < top.y || Math.min(a.y, b.y) - 120 > bottom.y) continue;
-    const path = routeLink(nodes, l.from, l.to), dash = l.style?.dash ?? 0, weight = l.style?.weight ?? 0, color = (l.style?.color && picks?.[l.style.color - 1]) || tokens.ink;
+    const path = routeLink(nodes, l, links), dash = l.style?.dash ?? 0, weight = l.style?.weight ?? 0, color = (l.style?.color && picks?.[l.style.color - 1]) || tokens.ink;
     const look = `${l.type} ${dash} ${weight} ${color}`; let g = groups.get(look); if (!g) groups.set(look, g = { type: l.type, dash, weight, color, paths: [] });
     g.paths.push(path);
     const [px, py] = path[path.length - 2], [x1, y1] = path[path.length - 1];
@@ -46,18 +46,19 @@ function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sl
     const word = linkWords(l); if (words && word) plates.push(word, ...halfway(path), color);
   }
   for (const g of groups.values()) {
-    context.strokeStyle = g.color; context.lineWidth = (g.weight ? 3 : 1.5) * k;
-    context.setLineDash(!words || g.dash === 2 ? [] : (g.dash === 1 ? [1.5, 4] : DASH[g.type]).map((d) => d * k * (g.weight ? 1.6 : 1))); // overview: plain thin lines; patterns, arrows and words return when you zoom in
+    const width = [1.5, 3, 5][g.weight], dots = g.dash === 1;
+    context.strokeStyle = g.color; context.lineWidth = width * k; context.lineCap = dots ? 'round' : 'butt';
+    const pattern = dots ? [.01, width * 2.2 + 2] : g.dash === 3 ? [width * 4 + 8, width * 2 + 4] : DASH[g.type].map((d) => d * (g.weight ? 1.6 : 1));
+    context.setLineDash(!words || g.dash === 2 ? [] : pattern.map((d) => d * k)); // overview: plain thin lines; patterns, arrows and words return when you zoom in
     context.beginPath(); let n = 0;
     for (const path of g.paths) { trace(context, path); if ((++n & 255) === 0 && sliceDue()) { context.stroke(); yield; context.beginPath(); } }
     context.stroke();
   }
+  context.lineCap = 'butt';
   context.setLineDash([]);
   const r = 9 * k; for (let i = 0; i < heads.length; i += 4) { const x = heads[i], y = heads[i + 1], ang = heads[i + 2]; context.fillStyle = heads[i + 3]; context.beginPath(); context.moveTo(x, y); context.lineTo(x - r * Math.cos(ang - .4), y - r * Math.sin(ang - .4)); context.lineTo(x - r * Math.cos(ang + .4), y - r * Math.sin(ang + .4)); context.closePath(); context.fill(); }
-  for (let i = 0; i < plates.length; i += 4) {
-    const word = plates[i], lx = plates[i + 1], ly = plates[i + 2], w = context.measureText(word).width + 8 * k;
-    context.fillStyle = tokens.canvas; context.fillRect(lx - w / 2, ly - 8 * k, w, 16 * k); context.fillStyle = plates[i + 3]; context.fillText(word, lx, ly);
-  }
+  context.lineJoin = 'round'; context.lineWidth = 4 * k; context.strokeStyle = tokens.canvas; // words get a ring of the background color instead of a box
+  for (let i = 0; i < plates.length; i += 4) { context.strokeText(plates[i], plates[i + 1], plates[i + 2]); context.fillStyle = plates[i + 3]; context.fillText(plates[i], plates[i + 1], plates[i + 2]); }
   context.restore();
 }
 // The words on a line: your own if you typed some; a plain dotted line has none.

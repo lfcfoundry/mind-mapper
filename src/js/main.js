@@ -1,4 +1,4 @@
-import { routeLink, nearRoute } from './browser/route.js';
+import { routeLink, nearRoute, withLines } from './browser/route.js';
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
 import { FONT, LINE_HEIGHT, measureLabel } from './browser/measurement.js';
@@ -119,7 +119,7 @@ function replaceMap(loaded, message, built) {
     if (!saved) diag.logError('autosave', 'Browser autosave failed while replacing the current map.', '');
   };
   if (big) $('save-note').textContent = 'Autosave pending'; else saveNow();
-  view = fitView(editor.layout.bounds, size.width, size.height);
+  view = fitView(withLines(editor.layout, editor.crossLinks), size.width, size.height);
   openedBig = loaded.document.document.nodes.length >= 5000;
   if (openedBig) knownIds = null; // a big file does not pop all its topics in one by one (that animation redraws every topic each frame)
   update(); announce(message);
@@ -213,7 +213,7 @@ function pictureParts() { // the chosen part as a layout of its own, with the co
     layout = { ...all, nodesById, structuralEdges: all.structuralEdges.filter((e) => ids.has(e.childId) && ids.has(e.parentId)), bounds: { x, y, width: Math.max(...boxes.map((n) => n.x + n.width)) + 24 - x, height: Math.max(...boxes.map((n) => n.y + n.height)) + 24 - y } };
   }
   const branch = branchIndexes(all.structuralEdges), colors = BRANCH_COLORS[theme];
-  return { layout, links: editor.crossLinks, color: (id) => (branch.has(id) ? colors[branch.get(id) % colors.length] : null) };
+  return { layout: { ...layout, bounds: withLines(layout, editor.crossLinks) }, links: editor.crossLinks, color: (id) => (branch.has(id) ? colors[branch.get(id) % colors.length] : null) };
 }
 $('ex-svg').onclick = () => {
   const p = pictureParts();
@@ -405,7 +405,7 @@ function zoomStep(now) {
 // Fit, Reset and Read selected glide the map to its new place (about a quarter second) instead of jumping; any touch, wheel or new zoom stops the glide where it is.
 let viewGlide = null;
 const clearHeight = () => { const bar = $('idea-bar'); return !/moved|small/.test(bar.className) && getComputedStyle(bar).position === 'absolute' && bar.offsetHeight ? Math.max(120, size.height - bar.offsetHeight - 16) : size.height; };
-const fitAll = () => fitView(editor.layout.bounds, size.width, clearHeight());
+const fitAll = () => fitView(withLines(editor.layout, editor.crossLinks), size.width, clearHeight());
 function glideViewTo(target, ms = 260) {
   if (calmMotion.matches || !size) { view = target; invalidate(); return; }
   const c = { x: size.width / 2, y: size.height / 2 }, from = view, f0 = viewportToWorld(c, from), f1 = viewportToWorld(c, target);
@@ -689,7 +689,7 @@ function pasteIntoSelected(text, options) { // shared by Ctrl+V and the Paste a 
   } if (!items.length) { flash('There is nothing to paste.'); return false; }
   const id = editor.selectedId, name = editor.measurement(id)?.label ?? 'the topic', result = editor.pasteList(id, items);
   if (!result.ok) { flash(result.error.message); return false; }
-  markChanged(); if (editor.document.document.nodes.length <= 60) view = fitView(editor.layout.bounds, size.width, size.height); update(); reveal();
+  markChanged(); if (editor.document.document.nodes.length <= 60) view = fitView(withLines(editor.layout, editor.crossLinks), size.width, size.height); update(); reveal();
   announce(`Pasted ${result.added} ${result.added === 1 ? 'topic' : 'topics'} under “${name}”${cut ? ` (the first ${items.length} lines; the rest were left out)` : ''}. Ctrl+Z undoes it.`); return true;
 }
 document.addEventListener('paste', (event) => { // Ctrl+V on the map or outline (or with nothing focused)
@@ -866,7 +866,7 @@ function keyMove(step) {
 // ---- A dotted line's words and look: tap the line (or "Edit" beside it in Topic details).
 function lineAt(point) {
   const world = viewportToWorld(point, view), nodes = editor.layout.nodesById;
-  return editor.crossLinks.find((l) => nodes[l.from] && nodes[l.to] && nearRoute(routeLink(nodes, l.from, l.to), world.x, world.y, 10 / view.scale));
+  return editor.crossLinks.find((l) => nodes[l.from] && nodes[l.to] && nearRoute(routeLink(nodes, l, editor.crossLinks), world.x, world.y, 10 / view.scale));
 }
 let lineId = null;
 function openLine(id) {
@@ -924,7 +924,7 @@ function resize() {
   const rect = canvas.getBoundingClientRect(); const next = canvasSize(rect.width, rect.height, window.devicePixelRatio);
   if (size && next.pixelWidth === size.pixelWidth && next.pixelHeight === size.pixelHeight && next.dpr === size.dpr && next.width === size.width && next.height === size.height) return;
   const old = size; size = next; canvas.width = size.pixelWidth; canvas.height = size.pixelHeight;
-  view = old ? pan(view, (size.width - old.width) / 2, (size.height - old.height) / 2) : fitView(editor.layout.bounds, size.width, size.height);
+  view = old ? pan(view, (size.width - old.width) / 2, (size.height - old.height) / 2) : fitView(withLines(editor.layout, editor.crossLinks), size.width, size.height);
   invalidate();
 }
 new ResizeObserver(resize).observe(stage); window.addEventListener('resize', resize);

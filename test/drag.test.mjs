@@ -58,16 +58,18 @@ test('keyboard steps', () => {
 
 test('a dotted line goes around the topics in its way, and its look survives save and reopen', () => {
   const nodesById = { a: box(0, 0), m: box(0, 80), b: box(0, 160) };
-  const path = routeLink(nodesById, 'a', 'b');
+  const line = { id: 'l', from: 'a', to: 'b' }, path = routeLink(nodesById, line, [line]);
+  const pair = [{ id: 'p', from: 'a', to: 'b' }, { id: 'q', from: 'a', to: 'm' }];
+  assert.notDeepEqual(routeLink(nodesById, pair[0], pair)[0], routeLink(nodesById, pair[1], pair)[0]);
   for (let i = 1; i < path.length; i += 1) for (let t = 0; t <= 1; t += .02) {
     const x = path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t, y = path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t;
     assert.ok(!(x > 0 && x < 100 && y > 80 && y < 120), `through the middle topic at ${x},${y}`);
   }
   const e = make(), id = e.addLink('a', 'c', 'related').id;
-  assert.ok(e.setLine(id, { text: 'needs', dash: 1, weight: 1, color: 2 }, true).ok);
+  assert.ok(e.setLine(id, { text: 'needs', dash: 3, weight: 2, color: 2 }, true).ok);
   const again = parseAnyMap(JSON.stringify(e.model)); assert.ok(again.ok);
   const back = createEditor(again.document, (t) => t.length * 7, () => 'z', { trustCandidate: true }, again.sidecar);
-  assert.deepEqual([back.crossLinks[0].id, back.crossLinks[0].label, back.crossLinks[0].style], [id, 'needs', { dash: 1, weight: 1, color: 2, all: 1 }]);
+  assert.deepEqual([back.crossLinks[0].id, back.crossLinks[0].label, back.crossLinks[0].style], [id, 'needs', { dash: 3, weight: 2, color: 2, all: 1 }]);
   e.addLink('b', 'c', 'related'); assert.equal(e.crossLinks[1].label, 'needs');
   e.undo(); e.undo(); assert.equal(e.crossLinks[0].style, undefined);
 });
