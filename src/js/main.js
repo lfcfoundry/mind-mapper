@@ -149,7 +149,7 @@ $('file').onchange = async () => {
     if (!loaded.ok) { announce(loaded.message); return; }
     announce('Opening...'); await premeasure(loaded.document);
     if (token !== openToken) return;
-    if (documentRevision !== revision && !unsavedOk()) { announce('Open cancelled. Your current map is unchanged.'); return; }
+    if (documentRevision !== revision && !unsavedOk()) { announce('Open canceled. Your current map is unchanged.'); return; }
     // Big maps: build the editor (layout) in its own task, then save and draw in the next, so no one block holds the page for the whole open.
     let built = null; if (loaded.document.document.nodes.length >= 2000) { await nextTask(); if (token !== openToken) return; built = makeEditor(loaded); await nextTask(); if (token !== openToken) return;
       // The outline order of a big map is built here in short slices, so the first update after the open does not build it in one block.
@@ -178,7 +178,7 @@ const say = (message) => { $('export-say').textContent = message; announce(messa
 async function hand(name, data, type) { // phones get the share sheet; elsewhere, or if it is refused, a download
   const file = new File([data], name, { type });
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); say(`Shared ${name}.`); return; } catch (e) { if (e.name === 'AbortError') { say('Sharing cancelled.'); return; } }
+    try { await navigator.share({ files: [file] }); say(`Shared ${name}.`); return; } catch (e) { if (e.name === 'AbortError') { say('Sharing canceled.'); return; } }
   }
   download(name, [data], type); say(`Saved ${name} to your downloads.`);
 }
@@ -246,7 +246,7 @@ $('export-canvas').onclick = async () => {
   try {
     // Big maps are written in 2 ms slices so the page stays responsive; the file pieces go straight into the download.
     let t = performance.now(); const view = viewFromEditor(editor, editor.sidecar), steps = jsonCanvasSteps(view, () => performance.now() - t > 2, true); let r;
-    do { t = performance.now(); r = steps.next(); if (!r.done) { await nextTask(); if (token !== openToken) { announce('Export cancelled: a different map was opened.'); return; } } } while (!r.done);
+    do { t = performance.now(); r = steps.next(); if (!r.done) { await nextTask(); if (token !== openToken) { announce('Export canceled: a different map was opened.'); return; } } } while (!r.done);
     const out = r.value; if (!out.ok) { announce(out.message); return; }
     const name = canvasFileNameFor(view.title), blob = new Blob(out.parts, { type: 'application/json' }); await nextTask(); // the file, its link and the click each get their own task
     const href = makeBlobHref(blob), link = Object.assign(document.createElement('a'), { href, download: name }); document.body.append(link); await nextTask();
@@ -852,7 +852,7 @@ function endDrag(drop) {
   $('place-say').hidden = true;
   if (drop && d.ids && (d.free || d.target)) { dropGroup(d); return; }
   if (drop && d.free) { editor.place(d.id, d.free.x, d.free.y); markChanged(); announce('Placed. It stays here until you tidy it. Ctrl+Z undoes it.'); update(); return; }
-  if (!drop || !d.target) { announce(drop ? 'Dropped where it already was. Nothing moved.' : 'Move cancelled.'); return; }
+  if (!drop || !d.target) { announce(drop ? 'Dropped where it already was. Nothing moved.' : 'Move canceled.'); return; }
   const nodes = editor.document.document.nodes, label = (id) => nodes.find((n) => n.id === id).label;
   const moved = label(d.id), where = label(d.target.parentId), kind = d.target.kind, was = nodes.find((n) => n.id === d.id).parentId;
   const result = editor.moveTopic(d.id, d.target.parentId, d.target.index);

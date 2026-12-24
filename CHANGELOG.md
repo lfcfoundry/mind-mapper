@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.37.3 (2026.12.24)
+- Messages now use American spelling, for example "canceled".
+
 ## 0.37.2 (2026.12.24)
 - New: Mind Mapper opens as a web page, and each release carries the app file to download.
 
