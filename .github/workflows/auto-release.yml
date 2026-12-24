@@ -13,7 +13,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - name: Tag and release when the version is new
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Release each new version, with the app file attached
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -21,11 +24,18 @@ jobs:
           VERSION=$(grep -m1 -oE '"version": *"[0-9.]+' package.json | grep -oE '[0-9.]+$')
           if [ -z "$VERSION" ]; then echo "No version found; nothing to release."; exit 0; fi
           TAG="v$VERSION"
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then echo "$TAG already exists."; exit 0; fi
+          FILE="/tmp/mind-mapper-$VERSION.html"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            if gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx "mind-mapper-$VERSION.html"; then echo "$TAG already has its file."; exit 0; fi
+            git checkout -q "$TAG"   # build exactly what was released
+            node scripts/build.mjs && cp dist/mind-mapper.html "$FILE"
+            gh release upload "$TAG" "$FILE"; exit 0
+          fi
           NOTES=""
           if [ -f "CHANGELOG.md" ]; then
             NOTES=$(awk '/^## /{ if (seen) exit; if ($0 ~ /@VER@/) next; seen=1; next } seen' "CHANGELOG.md" | head -40)
           fi
           if [ -z "$NOTES" ]; then NOTES=$(git log -15 --format='- %s'); fi
           printf '%s\n' "$NOTES" > /tmp/notes.md
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "$VERSION" --notes-file /tmp/notes.md
+          node scripts/build.mjs && cp dist/mind-mapper.html "$FILE"
+          gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --title "$VERSION" --notes-file /tmp/notes.md

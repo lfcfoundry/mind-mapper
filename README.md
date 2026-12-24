@@ -11,7 +11,7 @@ Mind Mapper turns ideas into a rooted map you can edit directly. Tap or click a 
 - **Undo and redo**, confirmed subtree deletion, and browser autosave.
 - **File open and save** as JSON. Use **File, Save file** for a portable copy: autosave is best-effort and browser storage can be restricted.
 
-It is one local file, `dist/mind-mapper.html`, built from this repository. It needs no server, network, or install, and there is no public website for it.
+It is one local file, `dist/mind-mapper.html`, built from this repository. It needs no server, network, or install. You can also open it on the web at [Mind Mapper](https://lfcfoundry.github.io/mind-mapper/play/), or download the file from the [latest release](https://github.com/lfcfoundry/mind-mapper/releases/latest). Your maps still stay on your device. The web page keeps its own saved maps: bring one over from a downloaded copy with Save file, then Open.
 
 ## Why it exists
 
