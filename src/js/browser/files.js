@@ -3,6 +3,8 @@ import { parseAnyMap, parseAnyMapAsync, serializeAutosaveAsync, serializeV2 } fr
 
 export const AUTOSAVE_KEY = 'mind-mapper:autosave:v2';
 export const AUTOSAVE_KEY_V1 = 'mind-mapper:autosave:v1';
+// A saved copy that cannot be read is put here before anything writes over it.
+export const UNREADABLE_KEY = 'mind-mapper:autosave:unreadable';
 // 12 MiB admits a 100,000-topic map with cross links (about 9 MiB) while still bounding imports (from Codex, PR 24).
 export const MAX_FILE_BYTES = 12 * 1024 * 1024;
 
@@ -46,6 +48,14 @@ export function writeAutosaveAsync(storage, model, yieldTask) {
 export function readAutosave(storage) {
   try { const text = storage.getItem(AUTOSAVE_KEY) ?? storage.getItem(AUTOSAVE_KEY_V1); return text ? loadFromText(text) : null; } catch { return null; }
 }
+// The current-version small copy only. The version 1 copy is older than anything in the large database, so it is read last.
+export function readSmallAutosave(storage) {
+  try { return storage.getItem(AUTOSAVE_KEY) === null ? null : readAutosave(storage); } catch { return null; }
+}
+export function keepUnreadable(storage, idb) {
+  let text = null; try { text = storage.getItem(AUTOSAVE_KEY) ?? storage.getItem(AUTOSAVE_KEY_V1); storage.setItem(UNREADABLE_KEY, text); return; } catch { /* no room in the small box */ }
+  if (idb && text) idb.put(text, UNREADABLE_KEY).catch(() => {});
+}
 export function writeAutosave(storage, model) {
   const out = toFileText(model, true); if (!out.ok) return false;
   try { storage.setItem(AUTOSAVE_KEY, out.text); return true; } catch { return false; }
@@ -64,6 +74,10 @@ export function persistAutosaveAsync(storage, idb, model, yieldTask) {
 }
 // Reads the automatic copy: the small box first, then the large database.
 export function readAutosaveAny(storage, idb, yieldTask) {
-  const first = readAutosave(storage); if (first || !idb) return Promise.resolve(first);
-  return idb.get().then((text) => (text ? loadFromTextAsync(text, yieldTask) : null), () => null);
+  if (!idb) return Promise.resolve(readAutosave(storage));
+  const first = readSmallAutosave(storage); if (first) return Promise.resolve(first);
+  return idb.get().then((text) => {
+    if (!text) return readAutosave(storage);
+    return loadFromTextAsync(text, yieldTask).then((found) => { if (!found.ok) idb.put(text, UNREADABLE_KEY).catch(() => {}); return found; });
+  }, () => readAutosave(storage));
 }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.37.1 (2026.12.24)
+- Fixed: three ways a map saved in the browser could be lost: tapping while a very big map was still loading, an old leftover copy opening instead of the big map, and an unreadable saved copy being written over.
+
 ## 0.37.0 (2026.12.24)
 - New: Mind Mapper has a logo, the center topic's color ring, on the browser tab and beside the name.
 

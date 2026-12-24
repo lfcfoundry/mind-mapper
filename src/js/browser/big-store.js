@@ -23,7 +23,7 @@ export function openBigStore(factory) {
     const tx = handle.transaction(STORE, mode); const request = make(tx.objectStore(STORE));
     tx.oncomplete = () => resolve(request.result); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error ?? new Error('aborted'));
   }));
-  return { get: () => run('readonly', (store) => store.get(KEY)), put: (text) => run('readwrite', (store) => store.put(text, KEY)) };
+  return { get: () => run('readonly', (store) => store.get(KEY)), put: (text, key = KEY) => run('readwrite', (store) => store.put(text, key)) };
 }
 
 // Writes text to both places. local: true when the small box took it now. done: resolves true when at least one place has it.
