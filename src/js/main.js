@@ -1035,3 +1035,11 @@ $('twin-save').onclick = () => $('save').click();
 $('twin-dialog').addEventListener('cancel', (event) => event.preventDefault());
 $('twin-dialog').addEventListener('close', () => { if (tab === 'twin') $('twin-dialog').showModal(); });
 $('pick').onclick = () => { if (picking) clearPicks(); else { picking = true; if (editor.selectedId && editor.selectedId !== editor.rootId) picked.add(editor.selectedId); pickChanged(); } };
+
+// The logo is the center topic's color ring. The tab icon is made here from the one in the header, so the page stays one file with no linked parts.
+const logo = document.querySelector('svg.logo');
+if (logo) {
+  const icon = document.createElement('link'); icon.rel = 'icon'; icon.type = 'image/svg+xml';
+  icon.href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="${'http:/' + '/www.w3.org/2000/svg'}" viewBox="0 0 64 64">${logo.innerHTML}</svg>`);
+  document.head.append(icon);
+}

@@ -135,3 +135,4 @@ If a feature request appears to conflict with this standard, explain the conflic
 - 0.29.1: the LFCP table choice is out of the Export dialog for now. The dialog gains "Just what's on screen", for pictures only; it matches the screen without the selection ring or buttons.
 - 0.29.0: an Export button in the tool bar opens one dialog with Copy as list first. Export Canvas moved there from the File menu.
 - 0.36.0 (owner picked "color ring" 2026-12-24): replaces the 0.34.0 black card, outer ink ring and shadow described above.
+- 0.37.0 (owner asked 2026-12-24): the app logo is the center topic's ring in three branch colors, on the browser tab and beside the title. It is the one approved decorative mark.

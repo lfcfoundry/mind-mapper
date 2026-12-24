@@ -319,3 +319,4 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 #pick-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
 .pick-ring { position: absolute; border: 3px solid var(--accent); border-radius: 9px; }
 .pick-box { position: absolute; border: 2px dashed var(--accent); }
+.brand { align-items: center; } .logo { flex: none; align-self: center; }

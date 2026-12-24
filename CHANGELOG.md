@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.37.0 (2026.12.24)
+- New: Mind Mapper has a logo, the center topic's color ring, on the browser tab and beside the name.
+
 ## 0.36.0 (2026.12.24)
 - New look: the center topic is a light pill circled by your branch colors, with more room under it.
 
