@@ -18,7 +18,7 @@ export function glideLayout(from, to, p, curve = ease) {
     const o = before.get(e.childId); if (!o || !e.from || !o.from) return e;
     return { ...e, from: { x: mix(o.from.x, e.from.x, t), y: mix(o.from.y, e.from.y, t) }, to: { x: mix(o.to.x, e.to.x, t), y: mix(o.to.y, e.to.y, t) } };
   });
-  return { ...to, nodesById, structuralEdges };
+  return { ...to, moving: true, nodesById, structuralEdges };
 }
 // True when a glide is worth drawing: something actually moved.
 export function layoutMoved(from, to) {
