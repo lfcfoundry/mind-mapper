@@ -138,7 +138,7 @@ $('open').onclick = () => { if (!editor.editing && unsavedOk()) $('file').click(
 $('file').onchange = async () => {
   const file = $('file').files[0]; $('file').value = ''; if (!file) return;
   const token = ++openToken, revision = documentRevision;
-  if (file.size > MAX_FILE_BYTES) { announce('That file is too large (5 MB limit).'); return; }
+  if (file.size > MAX_FILE_BYTES) { announce('That file is too large (12 MB limit).'); return; }
   try {
     const loaded = await loadFromTextAsync(await file.text(), nextTask);
     if (token !== openToken) return;

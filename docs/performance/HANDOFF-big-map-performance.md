@@ -5,6 +5,9 @@ Written 7:55 PM Detroit (Fri Dec 18) for the owner. Codex works on speed; the Cl
 ## How to hand work back
 Codex cannot push to main or message anyone. Put your work on a branch of this repo and open a pull request (diffs, one version bump per PR, the numbers in the PR body). The Claude build thread then re-runs the three pinned browsers and the picture gate and posts the merge card to the owner. Nothing merges without his tap. A change that makes anything more than about 5% slower, or alters any picture below 99.5%, needs his card first. Keep the v1 model, command/history, layout and browser boundaries.
 
+## Done in 0.35.0 (2026.12.24)
+Off-screen and same-pixel drawing is now skipped on maps of 2,000+ topics (src/js/browser/renderer.js), so drag and zoom redraw the real map every frame. The last-picture preview from PR 24 was not used; its 12 MB file limit was.
+
 ## Goal (owner, 12.18)
 "1,000 nodes are decently performing but then the performance really nose dives." Aim: dragging and zooming a 10,000-topic map at 60 FPS, 50,000 topics as smooth as possible, no picture changes. Joy and looks come first for the owner; speed is Codex's job now.
 
