@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.36.0 (2026.12.24)
+- New look: the center topic is a light pill circled by your branch colors, with more room under it.
+
 ## 0.35.0 (2026.12.24)
 - Better: big maps drag and zoom much more smoothly, drawn sharp and complete on every frame.
 - New: map files up to 12 MB can be opened (was 5 MB). The higher limit comes from Codex.

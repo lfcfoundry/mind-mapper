@@ -194,7 +194,7 @@ test('all layout views distinguish root, selection and editing through geometry/
   for (const mode of ['left-to-right','right-to-left','top-to-bottom','bottom-to-top','radial']) {
     model.setLayout(mode); model.select(null);
     const normal = capture(); assert.equal(normal.length, 2);
-    assert.equal(normal[0].width, 2); assert.equal(normal[1].width, 1);
+    assert.equal(normal[0].width, 6); assert.equal(normal[1].width, 1); // the center ring is by far the heaviest frame
     model.select('child-1'); const selected = capture();
     assert.equal(selected.length, 3); assert.deepEqual(selected.at(-1).dash, []);
     model.beginEdit(); const editing = capture();

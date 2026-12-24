@@ -60,9 +60,14 @@ export function toSvg(view, tokens) {
   }
   for (const n of Object.values(layout.nodesById)) {
     const root = n.depth === 0;
-    if (root) out.push(`<rect x="${n.x - 5}" y="${n.y - 5}" width="${n.width + 10}" height="${n.height + 10}" rx="23" fill="none" stroke="${tokens.ink}" stroke-width="2"/>`);
-    out.push(`<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${root ? 18 : 6}" fill="${root ? tokens.ink : tokens.surface}" stroke="${view.color(n.id) ?? tokens.border}"/>`);
-    view.lines(n.id).forEach((line, i) => out.push(root ? `<text x="${n.x + n.width / 2}" y="${n.y + 40 + i * 28}" text-anchor="middle" font-size="20" font-weight="700" fill="${tokens.canvas}" xml:space="preserve">${xml(line)}</text>` : `<text x="${n.x + 16}" y="${n.y + 14 + i * view.lineHeight + 13}" fill="${root ? tokens.canvas : tokens.ink}" xml:space="preserve">${xml(line)}</text>`));
+    if (root) { // a pill in a ring of the branch colors, one stretch per branch (six at most)
+      const r = Math.min(34, n.height / 2), at = `x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${r}"`;
+      const tints = [...new Set(layout.structuralEdges.filter((e) => e.parentId === n.id).map((e) => view.color(e.childId)).filter(Boolean))];
+      out.push(`<rect ${at} fill="${tokens.surface}"/>`);
+      if (tints.length < 2) out.push(`<rect ${at} fill="none" stroke="${tints[0] ?? tokens.ink}" stroke-width="6"/>`);
+      else tints.forEach((tint, i) => out.push(`<rect ${at} fill="none" stroke="${tint}" stroke-width="6" pathLength="${tints.length * 100}" stroke-dasharray="96 ${tints.length * 100 - 96}" stroke-dashoffset="${-i * 100}"/>`));
+    } else out.push(`<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="6" fill="${tokens.surface}" stroke="${view.color(n.id) ?? tokens.border}"/>`);
+    view.lines(n.id).forEach((line, i) => out.push(root ? `<text x="${n.x + n.width / 2}" y="${n.y + 40 + i * 28}" text-anchor="middle" font-size="20" font-weight="700" fill="${tokens.ink}" xml:space="preserve">${xml(line)}</text>` : `<text x="${n.x + 16}" y="${n.y + 14 + i * view.lineHeight + 13}" fill="${tokens.ink}" xml:space="preserve">${xml(line)}</text>`));
   }
   out.push(...words, '</svg>');
   return out.join('\n');

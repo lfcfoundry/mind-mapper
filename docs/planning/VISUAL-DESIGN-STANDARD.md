@@ -92,7 +92,7 @@ The HTML outline must communicate the same node hierarchy, order, root, and sele
 The owner chose the "Text first" look over Soft cards and today's look. It changes how topics and chrome are drawn; every rule above still applies except where this section says otherwise.
 
 - **Topics.** An ordinary topic keeps a thin neutral frame (the `border` role, 1px, still at least 3:1 against the canvas), gains a very faint tint of its branch color (5% in the light theme, 10% in dark; text contrast stays above 4.5:1) and a 2.5px underline in its branch color. Topics under a branch always show the branch number on the top-level topic. Corners are 6px at most.
-- **Center topic.** A solid block in the `ink` role with `canvas`-colored text, still the heaviest object on the map and still named as root in the outline and accessible text.
+- **Center topic.** A `surface` pill with `ink` text inside a 6px ring split into one stretch per branch, in the branch colors (six at most; `ink` when there are none). It is still the largest words on the map and still named as root in the outline and accessible text. The selection outline sits outside the ring with a clear gap, and in the downward layout there is extra room under the center so neither crowds the first topic. (Owner picked this look 2026-12-24.)
 - **Connectors.** Branch-colored, 1.75px, round ends. Cross-links are unchanged.
 - **Toolbar and tabs.** Flat: no card or border around the tool bar, plain text buttons with modest 4px corners. Add child is underlined in the `accent` role (the single accent mark in the bar); the active tab keeps the bold text and accent underline from the thinking-studio amendment. The header drops the small LFCFOUNDRY line.
 - **Selection, editing, focus, error** states are unchanged (accent frame, dashed editing frame, focus outline).
@@ -134,3 +134,4 @@ If a feature request appears to conflict with this standard, explain the conflic
 - 0.31.0: a drop on a topic moves the dragged topic under it; a short note offers Undo or a dotted line instead; a dotted line between stacked topics loops to the side. The idea bar gains "New chain" and one quiet line at a long pause.
 - 0.29.1: the LFCP table choice is out of the Export dialog for now. The dialog gains "Just what's on screen", for pictures only; it matches the screen without the selection ring or buttons.
 - 0.29.0: an Export button in the tool bar opens one dialog with Copy as list first. Export Canvas moved there from the File menu.
+- 0.36.0 (owner picked "color ring" 2026-12-24): replaces the 0.34.0 black card, outer ink ring and shadow described above.

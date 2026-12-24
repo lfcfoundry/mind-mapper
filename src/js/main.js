@@ -1,7 +1,7 @@
 import { routeLink, nearRoute, withLines } from './browser/route.js';
 import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
-import { FONT, LINE_HEIGHT, measureLabel } from './browser/measurement.js';
+import { FONT, LINE_HEIGHT, measureLabel, measureRoot } from './browser/measurement.js';
 import { jsonCanvasSteps, viewFromEditor, canvasFileNameFor } from './export/json-canvas.js';
 import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, readAutosaveAny, persistAutosave, persistAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
 import { openBigStore } from './browser/big-store.js';
@@ -37,7 +37,7 @@ async function premeasure(doc) {
   premeasured = null; premeasuredFor = null; precomputedLayout = null; const nodes = doc.document.nodes; if (nodes.length < 400) return;
   const sizes = new Map(); let start = performance.now();
   for (const node of nodes) {
-    sizes.set(node.id, { label: node.label, ...measureLabel(node.label, measureCached) });
+    sizes.set(node.id, { label: node.label, ...(node.parentId === null ? measureRoot : measureLabel)(node.label, measureCached) });
     if (performance.now() - start > 4) { await nextTask(); start = performance.now(); }
   }
   premeasured = sizes; premeasuredFor = doc; precomputedLayout = await layoutTreeAsync(doc, sizes, 'left-to-right', nextTask);

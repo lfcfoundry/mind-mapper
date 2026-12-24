@@ -300,7 +300,7 @@ test("thread layout: a run of single children stays in one column and forks step
   assert.equal(new Set(xs).size, 2); // the center, then one column
   assert.deepEqual(ys, [...ys].sort((a, b) => a - b));
   const wide = run(generatedTree(4, "wide"), "tree", "thread");
-  assert.deepEqual(Object.values(wide.nodesById).map((n) => n.x), [0, 30, 30, 30]);
+  assert.deepEqual(Object.values(wide.nodesById).map((n) => n.x), [0, 60, 60, 60]); // the center steps further in, clear of its ring
   assert.equal(wide.structuralEdges.length, 3);
 });
 
