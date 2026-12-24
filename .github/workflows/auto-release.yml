@@ -25,12 +25,7 @@ jobs:
           if [ -z "$VERSION" ]; then echo "No version found; nothing to release."; exit 0; fi
           TAG="v$VERSION"
           FILE="/tmp/mind-mapper-$VERSION.html"
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            if gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx "mind-mapper-$VERSION.html"; then echo "$TAG already has its file."; exit 0; fi
-            git checkout -q "$TAG"   # build exactly what was released
-            node scripts/build.mjs && cp dist/mind-mapper.html "$FILE"
-            gh release upload "$TAG" "$FILE"; exit 0
-          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then echo "$TAG already exists (published releases are locked)."; exit 0; fi
           NOTES=""
           if [ -f "CHANGELOG.md" ]; then
             NOTES=$(awk '/^## /{ if (seen) exit; if ($0 ~ /@VER@/) next; seen=1; next } seen' "CHANGELOG.md" | head -40)
