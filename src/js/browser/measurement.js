@@ -6,7 +6,7 @@ export const ROOT_LINE_HEIGHT = 28;
 // The center topic is set larger and bolder than the rest, with more room around its words.
 export function measureRoot(label, measure) {
   const { lines, width } = measureLabel(label, (text) => measure(text) * 1.35, 260);
-  return { lines, width: Math.max(180, width + 32), height: lines.length * ROOT_LINE_HEIGHT + 40 };
+  return { lines, width: Math.max(160, width + 24), height: lines.length * ROOT_LINE_HEIGHT + 40 };
 }
 export function measureLabel(label, measure, maxWidth = 220) {
   const lines = [];

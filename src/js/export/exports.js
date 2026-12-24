@@ -56,7 +56,7 @@ export function toSvg(view, tokens) {
     trace({ moveTo: (x, y) => d.push(`M${at(x)} ${at(y)}`), lineTo: (x, y) => d.push(`L${at(x)} ${at(y)}`), quadraticCurveTo: (a, b, x, y) => d.push(`Q${at(a)} ${at(b)} ${at(x)} ${at(y)}`) }, route);
     out.push(`<path d="${d.join('')}" fill="none" stroke="${stroke}" stroke-width="${[1, 2.5, 4][l.style?.weight ?? 0]}"${dash === 2 ? '' : ` stroke-dasharray="${dash === 1 ? '.01 5' : dash === 3 ? '12 6' : '5 5'}"`}${dash === 1 ? ' stroke-linecap="round"' : ''}><title>${xml(l.type)}</title></path>`);
     for (const arc of route.hops ?? []) out.push(`<path d="M${arc.map(([x, y]) => `${at(x)} ${at(y)}`).join('L')}" fill="none" stroke="${stroke}" stroke-width="${[1, 2.5, 4][l.style?.weight ?? 0]}"/>`);
-    if (l.label && l.label !== l.type) { const [x, y] = wordsAt(layout.nodesById, l, view.links), w = l.label.length * 6.2 + 10; words.push(`<rect x="${at(x - w / 2)}" y="${at(y - 9)}" width="${at(w)}" height="18" fill="${tokens.canvas}" stroke="${stroke}"/><text x="${at(x)}" y="${at(y + 4)}" text-anchor="middle" font-size="12" fill="${tokens.ink}">${xml(l.label)}</text>`); }
+    if (l.label && l.label !== l.type) { const [x, y, up] = wordsAt(layout.nodesById, l, view.links), turn = up ? ` transform="rotate(-90 ${at(x)} ${at(y)})"` : '', w = l.label.length * 6.2 + 10; words.push(`<rect x="${at(x - w / 2)}" y="${at(y - 9)}" width="${at(w)}" height="18" fill="${tokens.canvas}" stroke="${stroke}"${turn}/><text${turn} x="${at(x)}" y="${at(y + 4)}" text-anchor="middle" font-size="12" fill="${tokens.ink}">${xml(l.label)}</text>`); }
   }
   for (const n of Object.values(layout.nodesById)) {
     const root = n.depth === 0;

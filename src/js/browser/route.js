@@ -1,5 +1,5 @@
 // Where a dotted line between two topics runs: around every topic in the way, never through or under one. Pure functions.
-const PAD = 12, TURN = 24, MOST = 90, ROUTED = 40, STEPS = 24, HOP = 7; // clearance around topics, cost of a bend, most topics routed around (beyond it the line is straight)
+const PAD = 12, TURN = 24, MOST = 90, ROUTED = 40, STEPS = 24, HOP = 5; // clearance around topics, cost of a bend, most topics routed around (beyond it the line is straight)
 function crosses(r, ax, ay, bx, by) { // does the segment pass through the inside of r?
   let t0 = 0, t1 = 1; const dx = bx - ax, dy = by - ay;
   const p = [-dx, dx, -dy, dy], q = [ax - r.x0 - .5, r.x1 - .5 - ax, ay - r.y0 - .5, r.y1 - .5 - ay];
@@ -35,14 +35,16 @@ const pull = ([x, y], n) => [Math.max(n.x, Math.min(x, n.x + n.width)), Math.max
 function plain(a, b) { return [[a.x + a.width / 2, a.y + a.height / 2], [b.x + b.width / 2, b.y + b.height / 2]]; }
 const OUT = { R: [1, 0], L: [-1, 0], B: [0, 1], T: [0, -1] };
 const port = (n, side, f) => (side === 'R' ? [n.x + n.width, n.y + n.height * f] : side === 'L' ? [n.x, n.y + n.height * f] : side === 'B' ? [n.x + n.width * f, n.y + n.height] : [n.x + n.width * f, n.y]);
-// A smooth curve that leaves and arrives square to its edges: an S between facing sides, an arc out and back between like sides.
+function bracket(p, q, side, reach) {
+  const axis = OUT[side][0] ? 0 : 1, way = OUT[side][0] + OUT[side][1], c1 = [...p], c2 = [...q];
+  c1[axis] = c2[axis] = way * Math.max(way * p[axis], way * q[axis]) + way * reach;
+  return dense([p, c1, c2, q]);
+}
+// A line that leaves and arrives square to its edges: a smooth S between facing sides, a bracket between like sides.
 function curve(p, sa, q, sb, more = 0) {
   const [ux, uy] = OUT[sa], [vx, vy] = OUT[sb]; let c1, c2;
-  if (sa === sb) {
-    const axis = ux ? 0 : 1, way = ux + uy, reach = more + 26 + Math.min(50, Math.hypot(q[0] - p[0], q[1] - p[1]) * .1), edge = way * Math.max(way * p[axis], way * q[axis]) + way * reach * 1.33;
-    c1 = [...p]; c2 = [...q]; c1[axis] = c2[axis] = edge;
-    if (more >= 80) { c1[axis] = c2[axis] = way * Math.max(way * p[axis], way * q[axis]) + way * reach; return dense([p, c1, c2, q]); } // far out, straight sides read better than a huge arc
-  } else {
+  if (sa === sb) return bracket(p, q, sa, 12 + more); // out, along and back: squared, so that it stays close to the cards
+  {
     const h = Math.max(24, Math.abs(ux ? q[0] - p[0] : q[1] - p[1]) / 2);
     c1 = [p[0] + ux * h, p[1] + uy * h]; c2 = [q[0] + vx * h, q[1] + vy * h];
   }
@@ -132,57 +134,62 @@ function span(trunk, n, side, other) {
 const within = ([lo, hi], share) => lo + (hi - lo) * share;
 // Works out the first ROUTED lines together, so that lines sharing an edge of a topic get their own places along it.
 function arrange(nodes, links) {
-  const paths = new Map(), drawn = [], slots = new Map(), wider = new Map(), trunk = branches.get(nodes) ?? [], laid = [];
+  const paths = new Map(), drawn = [], slots = new Map(), upright = new Map(), trunk = branches.get(nodes) ?? [], laid = [];
   for (const l of links) {
     const a = nodes[l.from], b = nodes[l.to]; if (!a || !b) continue;
     if (paths.size + drawn.length >= ROUTED) break;
     const near = around(nodes, a, b); if (!near) { paths.set(l.id, plain(a, b)); continue; }
     const rects = near.map((n) => grow(n, n === a || n === b ? -1 : n.depth === 0 ? 10 : 4)); // the center topic has an outer ring
     const straight = facing(a, b), tight = Math.max(b.y - a.y - a.height, a.y - b.y - b.height) < 40 && a.x < b.x + b.width && b.x < a.x + a.width; // stacked close: an arc leaves room for words
-    let sides = null, mid = null, bulge = 0, fewest = Infinity, chosen = null; // of the clear shapes, the one crossing the fewest lines
-    for (const [sa, sb, more] of [...(tight ? [] : [straight]), ['L', 'L', -22], ['R', 'R'], ['L', 'L'], ['B', 'B'], ['T', 'T'], straight, ...['R', 'L', 'B', 'T'].flatMap((s) => [[s, s, 80], [s, s, 170], [s, s, 260]])]) {
-      const toll = more > 0 ? more / 110 : 0; if (toll >= fewest) continue;
-      const at = [within(span(trunk, a, sa, b), .5), within(span(trunk, b, sb, a), .5)], shape = curve(port(a, sa, at[0]), sa, port(b, sb, at[1]), sb, more); if (!clear(shape, rects)) continue;
-      const most = fewest - toll + 2, count = crossings(shape, trunk, 24, most).length + crossings(shape, laid, 24, most).length + toll; // swinging wide is worth it only to save a crossing
-      if (count < fewest) { fewest = count; sides = [sa, sb]; bulge = more ?? 0; chosen = shape; mid = at; }
+    let sides = null, mid = null, fewest = Infinity, chosen = null; // of the clear shapes, the one crossing the fewest lines
+    for (const [sa, sb] of [...(tight ? [] : [straight]), ['R', 'R'], ['L', 'L'], ['B', 'B'], ['T', 'T'], straight]) {
+      const at = [within(span(trunk, a, sa, b), .5), within(span(trunk, b, sb, a), .5)], shape = curve(port(a, sa, at[0]), sa, port(b, sb, at[1]), sb); if (!clear(shape, rects)) continue;
+      const count = crossings(shape, trunk, 24, fewest).length + crossings(shape, laid, 24, fewest).length; // swinging wide is worth it only to save a crossing
+      if (count < fewest) { fewest = count; sides = [sa, sb]; chosen = shape; mid = at; }
       if (!count) break;
     }
     if (chosen) laid.push(boxed(chosen));
     if (!sides) { const found = search(a, b, near); paths.set(l.id, found ? [pull(found[0], a), ...found, pull(found[found.length - 1], b)] : plain(a, b)); continue; }
-    const line = { l, a, b, sides, bulge, rects, mid, f: [...mid] }; drawn.push(line);
+    const line = { l, a, b, sides, rects, mid, f: [...mid] }; drawn.push(line);
     [[l.from, b], [l.to, a]].forEach(([id, other], end) => {
       const key = id + sides[end]; if (!slots.has(key)) slots.set(key, []);
       slots.get(key).push({ line, end, room: span(trunk, nodes[id], sides[end], other), at: sides[end] === 'R' || sides[end] === 'L' ? other.y + other.height / 2 : other.x + other.width / 2 });
     });
   }
   for (const list of slots.values()) list.sort((p, q) => p.at - q.at).forEach((s, i) => { s.line.f[s.end] = within(s.room, (i + 1) / (list.length + 1)); });
-  for (const { l, a, b, sides: [sa, sb], bulge, rects, mid, f } of drawn) {
-    const spread = curve(port(a, sa, f[0]), sa, port(b, sb, f[1]), sb, bulge);
-    const ok = clear(spread, rects), from = port(a, sa, ok ? f[0] : mid[0]), to = port(b, sb, ok ? f[1] : mid[1]);
-    paths.set(l.id, ok ? spread : curve(from, sa, to, sb, bulge));
-    if (sa === sb) wider.set(l.id, [35, 70, 105].map((more) => curve(from, sa, to, sb, bulge + more)).filter((p) => clear(p, rects)));
+  // Lines between like sides run in lanes: the shorter inside, the longer (and those with words) further out, so no two share a stretch.
+  const lanes = [], size = ({ l, a, b, sides: [sa, sb], f }) => Math.abs(port(a, sa, f[0])[OUT[sa][0] ? 1 : 0] - port(b, sb, f[1])[OUT[sa][0] ? 1 : 0]);
+  const named = ({ l }) => (l.label && l.label !== l.type ? 1 : 0);
+  for (const line of drawn.sort((x, y) => (x.sides[0] === x.sides[1]) - (y.sides[0] === y.sides[1]) || named(x) - named(y) || size(x) - size(y))) {
+    const { l, a, b, sides: [sa, sb], rects, mid, f } = line, from = port(a, sa, f[0]), to = port(b, sb, f[1]);
+    if (sa !== sb) { const spread = curve(from, sa, to, sb); paths.set(l.id, clear(spread, rects) ? spread : curve(port(a, sa, mid[0]), sa, port(b, sb, mid[1]), sb)); continue; }
+    const axis = OUT[sa][0] ? 0 : 1, way = OUT[sa][0] + OUT[sa][1], lo = Math.min(from[1 - axis], to[1 - axis]), hi = Math.max(from[1 - axis], to[1 - axis]), edge = way * Math.max(way * from[axis], way * to[axis]);
+    let reach = 12; // step outward past every lane already taken beside the same stretch
+    for (let moved = true; moved;) { moved = false; for (const o of lanes) { const at = way * (edge - o.edge) + reach, gap = named(line) || o.named ? 16 : 8; if (o.side === sa && o.lo < hi + 6 && o.hi > lo - 6 && at > o.reach - gap && at < o.reach + gap) { reach += o.reach + gap - at; moved = true; } } }
+    let path = bracket(from, to, sa, reach); if (!clear(path, rects)) { reach = 12; path = bracket(port(a, sa, mid[0]), port(b, sb, mid[1]), sa, reach); }
+    paths.set(l.id, path); lanes.push({ side: sa, lo, hi, edge, reach, named: named(line) });
+    if (axis === 0) upright.set(l.id, [edge + way * reach, lo, hi]); // words read up along its long side
   }
-  const words = placeWords(nodes, links, paths, wider), over = [...trunk];
+  const words = placeWords(nodes, links, paths, upright), over = [...trunk];
   for (const l of links) { const path = paths.get(l.id); if (!path) continue; paths.set(l.id, hop(path, crossings(path, over))); over.push(boxed(path)); }
   return { paths, words };
 }
-// Words get a spot on their own line, as free of other lines, topics and words as can be; an arc may swing out further to find one.
-function placeWords(nodes, links, paths, wider) {
+// Words get a spot on their own line, as free of other lines, topics and words as can be. Beside an upright bracket they read
+// up along it, which hides no neighbor and needs no extra room.
+function placeWords(nodes, links, paths, upright) {
   const words = new Map(), taken = [], cards = Object.values(nodes).map((n) => grow(n, 2));
   const length = (path) => path.reduce((sum, p, i) => (i ? sum + Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]) : 0), 0);
   const named = links.filter((l) => paths.has(l.id) && l.label && l.label !== l.type).sort((p, q) => length(paths.get(p.id)) - length(paths.get(q.id)));
   for (const l of named) {
-    const w = l.label.length * 9 + 14; let best = null;
-    [paths.get(l.id), ...(wider.get(l.id) ?? [])].forEach((path, out) => {
-      for (const t of [.5, .38, .62, .25, .75, .12, .88]) for (const side of [0, .35, -.35]) {
-        const [px, py] = along(path, t), x = px + side * w, box = { x0: x - w / 2, y0: py - 13, x1: x + w / 2, y1: py + 13 };
-        const hits = (r) => r.x0 < box.x1 && r.x1 > box.x0 && r.y0 < box.y1 && r.y1 > box.y0;
-        let score = out * 1.5 + Math.abs(t - .5) + Math.abs(side) + 20 * (cards.filter(hits).length + taken.filter(hits).length);
-        for (const [id, other] of paths) if (id !== l.id && !clear(other, [box])) score += 4;
-        if (!best || score < best.score) best = { score, path, at: [x, py], box };
-      }
-    });
-    paths.set(l.id, best.path); words.set(l.id, best.at); taken.push(best.box);
+    const w = l.label.length * 9 + 14, path = paths.get(l.id), side = upright.get(l.id); let best = null;
+    for (const t of [.5, .38, .62, .25, .75, .12, .88]) {
+      const [x, y] = side ? [side[0], side[1] + (side[2] - side[1]) * t] : along(path, t), hw = side ? 13 : w / 2, hh = side ? w / 2 : 13, box = { x0: x - hw, y0: y - hh, x1: x + hw, y1: y + hh };
+      const hits = (r) => r.x0 < box.x1 && r.x1 > box.x0 && r.y0 < box.y1 && r.y1 > box.y0;
+      let score = Math.abs(t - .5) + 20 * (cards.filter(hits).length + taken.filter(hits).length);
+      for (const [id, other] of paths) if (id !== l.id && !clear(other, [box])) score += 4;
+      if (!best || score < best.score) best = { score, at: [x, y, !!side], box };
+    }
+    words.set(l.id, best.at); taken.push(best.box);
   }
   return words;
 }
@@ -207,7 +214,7 @@ export function withLines(layout, links, radial) {
   for (const l of links) {
     if (!nodesById[l.from] || !nodesById[l.to] || left-- <= 0) continue;
     const points = [...routeLink(nodesById, l, links)];
-    if (l.label && l.label !== l.type) { const [x, y] = wordsAt(nodesById, l, links), half = l.label.length * 5.5 + 10; points.push([x - half, y - 14], [x + half, y + 14]); }
+    if (l.label && l.label !== l.type) { const [x, y, up] = wordsAt(nodesById, l, links), half = l.label.length * 5.5 + 10, hw = up ? 14 : half, hh = up ? half : 14; points.push([x - hw, y - hh], [x + hw, y + hh]); }
     for (const [x, y] of points) { x0 = Math.min(x0, x - 8); y0 = Math.min(y0, y - 8); x1 = Math.max(x1, x + 8); y1 = Math.max(y1, y + 8); }
   }
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };

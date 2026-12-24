@@ -43,7 +43,7 @@ function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sl
     g.paths.push(path);
     const [px, py] = path[path.length - 2], [x1, y1] = path[path.length - 1];
     if (l.directed && words) heads.push(x1, y1, Math.atan2(y1 - py, x1 - px), color);
-    const word = linkWords(l); if (words && word) plates.push(word, ...wordsAt(nodes, l, links), color);
+    const word = linkWords(l); if (words && word) plates.push(word, wordsAt(nodes, l, links), color);
   }
   for (const g of groups.values()) {
     const width = [1.5, 3, 5][g.weight], dots = g.dash === 1;
@@ -59,9 +59,11 @@ function* drawLinksSteps(context, editor, view, tokens, top, bottom, focusId, sl
   context.setLineDash([]);
   const r = 9 * k; for (let i = 0; i < heads.length; i += 4) { const x = heads[i], y = heads[i + 1], ang = heads[i + 2]; context.fillStyle = heads[i + 3]; context.beginPath(); context.moveTo(x, y); context.lineTo(x - r * Math.cos(ang - .4), y - r * Math.sin(ang - .4)); context.lineTo(x - r * Math.cos(ang + .4), y - r * Math.sin(ang + .4)); context.closePath(); context.fill(); }
   context.lineWidth = k; // words sit on a solid plate edged in their line's color
-  for (let i = 0; i < plates.length; i += 4) {
-    const word = plates[i], lx = plates[i + 1], ly = plates[i + 2], w = context.measureText(word).width + 10 * k;
-    context.fillStyle = tokens.canvas; context.fillRect(lx - w / 2, ly - 8 * k, w, 16 * k); context.strokeStyle = plates[i + 3]; context.strokeRect(lx - w / 2, ly - 8 * k, w, 16 * k); context.fillStyle = plates[i + 3]; context.fillText(word, lx, ly);
+  for (let i = 0; i < plates.length; i += 3) {
+    const word = plates[i], [lx, ly, up] = plates[i + 1], w = context.measureText(word).width + 10 * k;
+    context.save(); context.translate(lx, ly); if (up) context.rotate(-Math.PI / 2);
+    context.fillStyle = tokens.canvas; context.fillRect(-w / 2, -8 * k, w, 16 * k); context.strokeStyle = plates[i + 2]; context.strokeRect(-w / 2, -8 * k, w, 16 * k); context.fillStyle = plates[i + 2]; context.fillText(word, 0, 0);
+    context.restore();
   }
   context.restore();
 }
