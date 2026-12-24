@@ -3,7 +3,8 @@ import { parseAnyMap, parseAnyMapAsync, serializeAutosaveAsync, serializeV2 } fr
 
 export const AUTOSAVE_KEY = 'mind-mapper:autosave:v2';
 export const AUTOSAVE_KEY_V1 = 'mind-mapper:autosave:v1';
-export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+// 12 MiB admits a 100,000-topic map with cross links (about 9 MiB) while still bounding imports (from Codex, PR 24).
+export const MAX_FILE_BYTES = 12 * 1024 * 1024;
 
 // Safe download name from the map title: letters, digits, dash, underscore; never empty.
 export function fileNameFor(title) {

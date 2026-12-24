@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0 (2026.12.24)
+- Better: big maps drag and zoom much more smoothly, drawn sharp and complete on every frame.
+- New: map files up to 12 MB can be opened (was 5 MB). The higher limit comes from Codex.
+
 ## 0.34.0 (2026.12.23)
 - Better: dotted lines are smooth curves with their own place on each topic, so they no longer pile into one line.
 - Better: words on a line sit on a clear plate, on their own line and away from the others.
