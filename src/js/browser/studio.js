@@ -189,7 +189,7 @@ export function createStudio(ctx) {
   findInput.oninput = renderFind;
   findInput.onkeydown = (e) => { if (e.key === 'Escape') { findInput.value = ''; renderFind(); e.stopPropagation(); } else if (e.key === 'Enter') { const first = findList.querySelector('button'); if (first) { e.preventDefault(); first.click(); } } };
   return {
-    get view() { return view; }, setView, cancelLink() { if (pending) { pending = null; renderDetails(true); announce('Link cancelled.'); return true; } return false; },
+    get view() { return view; }, setView, cancelLink() { if (pending) { pending = null; renderDetails(true); announce('Link canceled.'); return true; } return false; },
     refresh() { renderDetails(); renderStudio(); },
   };
 }

@@ -157,8 +157,8 @@ const editObserver=new lw.MutationObserver(()=>{
 });
 editObserver.observe(statusNode,{childList:true,characterData:true,subtree:true});
 chooseFile(ld,lw,'large-race.mindmap.json',mapText('Large race map',5000));
-await waitUntil(()=>statusNode.textContent.startsWith('Open cancelled'));
-check(editedDuringOpen&&Array.from(ld.querySelectorAll('#outline button')).some(e=>e.textContent.endsWith('Keep edit during open')), 'edit during large-file preparation is preserved when open is cancelled');
+await waitUntil(()=>statusNode.textContent.startsWith('Open canceled'));
+check(editedDuringOpen&&Array.from(ld.querySelectorAll('#outline button')).some(e=>e.textContent.endsWith('Keep edit during open')), 'edit during large-file preparation is preserved when open is canceled');
 lw.confirm=()=>true;
 let startedSecond=false;
 const staleObserver=new lw.MutationObserver(()=>{
