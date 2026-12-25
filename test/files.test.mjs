@@ -43,4 +43,8 @@ test('big maps go to the large database and the small box never holds a stale co
   const full = { getItem() { return null; }, setItem() { throw new Error('quota'); }, removeItem() {} };
   r = saveText(full, idb, 'k', 'y'); assert.equal(r.local, false); assert.equal(await r.done, true);
   assert.equal(await saveText(null, null, 'k', 'z').done, false);
+  // Neither place has room: the older small copy is still there afterwards.
+  const kept = { k: 'older' }; const tight = { getItem: (k) => kept[k] ?? null, setItem(k, v) { if (v.length > 5) throw new Error('quota'); kept[k] = v; }, removeItem(k) { delete kept[k]; } };
+  r = saveText(tight, refuse, 'k', 'a longer map'); assert.equal(await r.done, false); assert.equal(kept.k, 'older');
+  r = saveText(tight, idb, 'k', 'a longer map'); assert.equal(await r.done, true); assert.equal(kept.k, undefined);
 });
