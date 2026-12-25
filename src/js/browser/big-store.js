@@ -28,11 +28,15 @@ export function openBigStore(factory) {
 
 // Writes text to both places. local: true when the small box took it now. done: resolves true when at least one place has it.
 export function saveText(storage, idb, localKey, text) {
-  let local = false;
+  let local = false, older = null;
   if (storage) {
     try { if (text.length <= LOCAL_MAX_CHARS) { storage.setItem(localKey, text); local = true; } } catch { local = false; }
-    if (!local) { try { storage.removeItem(localKey); } catch { /* nothing more to do */ } } // never leave an older small copy behind
+    if (!local) { try { older = storage.getItem(localKey); storage.removeItem(localKey); } catch { /* nothing more to do */ } } // never leave an older small copy behind
   }
   const stored = idb ? idb.put(text).then(() => true, () => false) : Promise.resolve(false);
-  return { local, done: stored.then((ok) => ok || local) };
+  return { local, done: stored.then((ok) => {
+    // Neither place took it: the older small copy goes back, unless a newer one is there by now. An older map beats no map.
+    if (!ok && !local && older !== null) { try { if (storage.getItem(localKey) === null) storage.setItem(localKey, older); } catch { /* nothing more to do */ } }
+    return ok || local;
+  }) };
 }

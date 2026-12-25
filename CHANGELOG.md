@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.37.4 (2026.12.24)
+- Fixed: when the browser cannot store a save anywhere, the older saved copy of your map is now kept.
+
 ## 0.37.3 (2026.12.24)
 - Messages now use American spelling, for example "canceled".
 
