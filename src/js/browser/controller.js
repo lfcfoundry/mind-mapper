@@ -73,19 +73,23 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     for (const id of measurements.keys()) if (!ids.has(id)) measurements.delete(id);
     const shown = hidden ? { ...current, document: { ...current.document, nodes: current.document.nodes.filter((n) => !hidden.has(n.id)), relationships: current.document.relationships.filter((r) => !hidden.has(r.sourceId) && !hidden.has(r.targetId)) } } : current;
     if (structural || !treeCache) treeCache = prepareLayoutTree(shown);
-    const result = layoutValidatedDocument(shown, mode === 'radial' ? { type: 'radial', trustedSizes: sizes, preparedTree: treeCache }
-      : { type: 'tree', direction: mode, trustedSizes: sizes, preparedTree: treeCache });
-    if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(' '));
-    layout = pins.size ? placeByHand(result.layout, shown, sizes) : result.layout; generation += 1;
+    const auto = () => { // the whole map laid out tidily; with hand-placed topics it is only worked out if needed
+      const result = layoutValidatedDocument(shown, mode === 'radial' ? { type: 'radial', trustedSizes: sizes, preparedTree: treeCache }
+        : { type: 'tree', direction: mode, trustedSizes: sizes, preparedTree: treeCache });
+      if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(' '));
+      return result.layout;
+    };
+    layout = pins.size ? placeByHand(auto, shown, sizes) : auto(); generation += 1;
   }
   // TRIAL: hand-placed topics. Kept in the page only, as a set distance from the parent; the branch travels along.
   function placeByHand(auto, shown, sizes) {
     const full = treeCache, live = new Set(current.document.nodes.map((n) => n.id));
     const held = new Map([...pins].filter(([id]) => live.has(id) && id !== current.document.rootId && !hidden?.has(id))); // a deleted topic keeps its spot for Undo
-    if (!held.size) return auto;
+    if (!held.size) return auto();
     const byId = new Map(shown.document.nodes.map((n) => [n.id, n])), group = new Map(), members = new Map();
     for (const id of full.preorder) { const g = id === current.document.rootId || held.has(id) ? id : group.get(byId.get(id).parentId); group.set(id, g); if (!members.has(g)) members.set(g, []); members.get(g).push(byId.get(id)); }
     const horizontal = mode !== 'top-to-bottom' && mode !== 'bottom-to-top', threaded = ['thread', 'columns', 'timeline'].includes(mode), nodesById = {}, edges = new Map();
+    let base = null; // the center group's layout: same type, direction and options as the whole map's
     for (const [rootId, list] of members) {
       const pin = held.get(rootId), orders = new Map();
       const nodes = [...list].sort((a, b) => a.order - b.order).map((n) => { if (n.id === rootId) return { ...n, parentId: null, order: 0 }; const order = orders.get(n.parentId) ?? 0; orders.set(n.parentId, order + 1); return { ...n, order }; });
@@ -93,7 +97,8 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
       const side = !pin ? mode : mode === 'radial' || mode === 'both' ? (pin.dx < 0 ? 'right-to-left' : 'left-to-right') : mode === 'columns' || mode === 'timeline' ? 'thread' : mode;
       const trusted = new Map(nodes.map((n) => [n.id, sizes.get(n.id)]));
       const r = layoutValidatedDocument(doc, side === 'radial' ? { type: 'radial', trustedSizes: trusted } : { type: 'tree', direction: side, trustedSizes: trusted });
-      if (!r.ok) return auto;
+      if (!r.ok) return auto();
+      if (!pin) base = r.layout;
       let sx = 0, sy = 0;
       if (pin) { const parent = nodesById[byId.get(rootId).parentId], own = r.layout.nodesById[rootId]; sx = parent.x + pin.dx - own.x; sy = parent.y + pin.dy - own.y; }
       for (const n of nodes) { const p = r.layout.nodesById[n.id]; nodesById[n.id] = { ...p, x: p.x + sx, y: p.y + sy, depth: full.depthById.get(n.id) }; }
@@ -109,7 +114,7 @@ export function createEditor(document, measure, idFactory, historyOptions = {}, 
     }
     const all = Object.values(nodesById), m = 24, minX = Math.min(...all.map((n) => n.x)) - m, minY = Math.min(...all.map((n) => n.y)) - m;
     const bounds = { x: minX, y: minY, width: Math.max(...all.map((n) => n.x + n.width)) + m - minX, height: Math.max(...all.map((n) => n.y + n.height)) + m - minY };
-    return { ...auto, nodesById, structuralEdges: full.preorder.filter((id) => edges.has(id)).map((id) => edges.get(id)), bounds };
+    return { ...base, nodesById, structuralEdges: full.preorder.filter((id) => edges.has(id)).map((id) => edges.get(id)), bounds };
   }
   function setPins(next) { pins.clear(); for (const [id, at] of next) pins.set(id, at); relayout(false); }
   let metaVersion = 0, linkCache = null, linkEpoch = 0;
