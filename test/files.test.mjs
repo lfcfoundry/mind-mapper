@@ -48,3 +48,23 @@ test('big maps go to the large database and the small box never holds a stale co
   r = saveText(tight, refuse, 'k', 'a longer map'); assert.equal(await r.done, false); assert.equal(kept.k, 'older');
   r = saveText(tight, idb, 'k', 'a longer map'); assert.equal(await r.done, true); assert.equal(kept.k, undefined);
 });
+
+test('the newer copy wins by its save number, and copies without one keep the old order', async () => {
+  const { checkAutosave, AUTOSAVE_KEY } = await import('../src/js/browser/files.js');
+  const { saveText, numberKey } = await import('../src/js/browser/big-store.js');
+  const text = (label) => toFileText(newMapV2({ id: 'm', rootId: 'root', rootLabel: label, title: label })).text;
+  const db = { text: null, tag: null, read: async () => ({ text: db.text, tag: db.tag }), put: async (t, k, tag) => { if (!k) { db.text = t; db.tag = tag; } } };
+  const shown = async (s) => (await checkAutosave(s, db, async () => {})).found?.document.document.title ?? null;
+  const s = fakeStorage();
+  await saveText(s, db, AUTOSAVE_KEY, text('first')).done; const oldSmall = s.getItem(AUTOSAVE_KEY), oldTag = s.getItem(numberKey(AUTOSAVE_KEY));
+  assert.equal(await shown(s), null);
+  await saveText(s, db, AUTOSAVE_KEY, text('second')).done;
+  s.setItem(AUTOSAVE_KEY, oldSmall); s.setItem(numberKey(AUTOSAVE_KEY), oldTag); // a crash lost the small box write
+  assert.equal(await shown(s), 'second');
+  s.removeItem(numberKey(AUTOSAVE_KEY)); assert.equal(await shown(s), 'second'); // numbered beats unnumbered
+  db.tag = undefined; assert.equal(await shown(s), null); // neither numbered: the small box, as before
+  const broken = { read: async () => { throw new Error('no'); } };
+  assert.deepEqual(await checkAutosave(s, broken), { failed: true });
+  await saveText(s, { put: async () => { throw new Error('no'); } }, AUTOSAVE_KEY, text('only small')).done;
+  assert.deepEqual(await checkAutosave(s, broken), { found: null }); // the database never took it: the small copy is the latest
+});

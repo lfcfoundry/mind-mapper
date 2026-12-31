@@ -3,7 +3,7 @@ import { newMapV2, project } from './model/v2.js';
 import { createEditor, hierarchy, hierarchyStepper, outlinePage } from './browser/controller.js';
 import { FONT, LINE_HEIGHT, measureLabel, measureRoot } from './browser/measurement.js';
 import { jsonCanvasSteps, viewFromEditor, canvasFileNameFor } from './export/json-canvas.js';
-import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, readSmallAutosave, keepUnreadable, readAutosaveAny, persistAutosave, persistAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
+import { fileNameFor, loadFromText, loadFromTextAsync, toFileText, readAutosave, readSmallAutosave, keepUnreadable, checkAutosave, persistAutosave, persistAutosaveAsync, MAX_FILE_BYTES } from './browser/files.js';
 import { openBigStore } from './browser/big-store.js';
 import { createStudio, taggedLabel, neighborsOf } from './browser/studio.js';
 import { createDiagnostics } from './browser/diagnostics.js';
@@ -56,7 +56,9 @@ try { bigStore = openBigStore(window.indexedDB); } catch { /* no large database:
 const restored = bigStore ? readSmallAutosave(storage) : readAutosave(storage);
 if (restored && !restored.ok) keepUnreadable(storage, bigStore);
 // True while the large database is being read: nothing may write over it until then.
-let restoring = !restored && !!bigStore;
+let restoring = !!bigStore;
+// True when the database could not be read: nothing is saved until the person chooses (see the saved-map dialog).
+let held = false;
 editor = makeEditor(restored?.ok ? restored : blank());
 if (!storage && !bigStore) $('save-note').textContent = 'Browser autosave unavailable · use Save file';
 else if (restored && !restored.ok) $('save-note').textContent = 'Browser autosave could not be read · open a saved file';
@@ -79,7 +81,7 @@ $('error-log').onclick = () => { download(`mind-mapper-errors-${stamp()}.txt`, d
 let tab = 'wait';
 function flushAutosave() {
   if (saveTimer === null) return;
-  if (tab === 'twin') return;
+  if (tab === 'twin' || held) return;
   if (tab === 'wait' || restoring) { clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 150); return; }
   clearTimeout(saveTimer); saveTimer = null;
   const revisionNow = documentRevision;
@@ -96,7 +98,7 @@ function flushAutosave() {
 }
 function markChanged() {
   documentRevision += 1; dirty = true;
-  $('save-note').textContent = storage || bigStore ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
+  $('save-note').textContent = held ? 'Autosave is paused' : storage || bigStore ? 'Unsaved file changes · autosave pending' : 'Unsaved file changes · browser autosave unavailable';
   clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 400);
 }
 // A message task: no 4 ms timer delay between slices, and input events still get their turn between them.
@@ -1012,14 +1014,35 @@ addEventListener('resize', fitColumn);
 ready = true; placeMoreMenu(); fitColumn(); addEventListener('resize', () => { placeMoreMenu(); refreshExtras(); invalidate(); }); refreshExtras(); invalidate();
 if (location.hash === '#test-hooks') window.__mm = { get editor() { return editor; }, get view() { return view; }, get glide() { return glide; }, get calm() { return calm; } }; // lets the browser checks find topics on the canvas; does nothing otherwise
 // A map too big for the small box is restored from the large database once the page is ready (only if nothing has been changed meanwhile).
-if (restoring) { readAutosaveAny(storage, bigStore, nextTask).then((found) => {
-  if (!restoring) return; // New or a successful Open replaced the map meanwhile (a failed Open leaves this restore running)
-  restoring = false;
-  if (!found) return;
-  if (!found.ok) { $('save-note').textContent = 'Browser autosave could not be read · open a saved file'; return; }
-  if (editor.editing) cancelEdit();
-  replaceMap(found, 'Restored your last map from this browser.');
-}, () => { restoring = false; }); }
+function holdSaving(why) {
+  restoring = false; held = true; clearTimeout(saveTimer);
+  $('save-note').textContent = 'Autosave is paused';
+  diag.logError('autosave', 'The saved map could not be read from browser storage.', why);
+  if (restored?.ok) $('held-say').textContent = 'This browser did not open its storage. The map shown may not be your latest one. Nothing is being saved, so your saved map stays as it is. Starting a new map replaces it.';
+  $('held-keep').hidden = !restored?.ok;
+  if (tab !== 'twin') $('held-dialog').showModal();
+}
+function release() { held = false; $('held-dialog').close(); }
+$('held-retry').onclick = () => location.reload();
+$('held-new').onclick = () => { release(); openToken += 1; replaceMap(blank(), 'New map started.'); };
+$('held-keep').onclick = () => { release(); dirty = true; saveTimer = setTimeout(flushAutosave, 0); };
+$('held-dialog').addEventListener('cancel', (event) => event.preventDefault());
+$('held-dialog').addEventListener('close', () => { if (held && tab !== 'twin') $('held-dialog').showModal(); });
+// The large database is checked once the page is ready: it may hold a newer copy than the small box, or the only one.
+if (restoring) {
+  // A database that never answers counts as one that could not be read.
+  const slow = setTimeout(() => { if (restoring) holdSaving('no answer in 10 seconds'); }, 10000);
+  checkAutosave(storage, bigStore, nextTask).then(({ found, failed }) => {
+    clearTimeout(slow);
+    if (!restoring) return; // New or a successful Open replaced the map meanwhile (a failed Open leaves this check running)
+    if (failed) { holdSaving('the database did not open'); return; }
+    restoring = false;
+    if (!found) return;
+    if (!found.ok) { $('save-note').textContent = 'Browser autosave could not be read · open a saved file'; return; }
+    if (editor.editing) cancelEdit();
+    replaceMap(found, 'Restored your last map from this browser.');
+  }, (error) => { clearTimeout(slow); if (restoring) holdSaving(String(error?.message ?? error)); });
+}
 
 // ---- Two tabs: only one is in charge of the map saved in this browser (TabGuard from JS-modules).
 function lockOut() {

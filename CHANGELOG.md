@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.6 (2026.12.31)
+- Fixed: if the browser cannot open its storage, Mind Mapper says so and leaves your saved map untouched.
+- Fixed: an edit marked autosaved is still there after the browser crashes.
+
 ## 0.37.5 (2026.12.25)
 - Faster: dragging topics you have placed by hand on a big map now takes 20% to 60% less time.
 

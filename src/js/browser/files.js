@@ -1,4 +1,4 @@
-import { saveText } from './big-store.js';
+import { saveText, saveNumber, numberKey, SMALL_ONLY_KEY } from './big-store.js';
 import { parseAnyMap, parseAnyMapAsync, serializeAutosaveAsync, serializeV2 } from '../model/index.js';
 
 export const AUTOSAVE_KEY = 'mind-mapper:autosave:v2';
@@ -72,12 +72,20 @@ export function persistAutosaveAsync(storage, idb, model, yieldTask) {
     return saveText(storage, idb, AUTOSAVE_KEY, text);
   })();
 }
-// Reads the automatic copy: the small box first, then the large database.
-export function readAutosaveAny(storage, idb, yieldTask) {
-  if (!idb) return Promise.resolve(readAutosave(storage));
-  const first = readSmallAutosave(storage); if (first) return Promise.resolve(first);
-  return idb.get().then((text) => {
-    if (!text) return readAutosave(storage);
-    return loadFromTextAsync(text, yieldTask).then((found) => { if (!found.ok) idb.put(text, UNREADABLE_KEY).catch(() => {}); return found; });
-  }, () => readAutosave(storage));
+// Compares the large database with the small copy already on screen. Answers with:
+//   { found }  the map to show instead (null: keep what is shown);
+//   { failed } the database could not be read, so nothing may be written until the person decides.
+export function checkAutosave(storage, idb, yieldTask) {
+  const item = (key) => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
+  return idb.read().then(async ({ text, tag }) => {
+    const small = item(AUTOSAVE_KEY);
+    if (!text) return { found: small === null ? readAutosave(storage) : null }; // the version 1 copy is read last
+    if (text === small) { saveNumber(tag, text); return { found: null }; }
+    // The higher number wins, and a numbered copy beats one without. With no number on either, the small copy wins, as before.
+    const databaseNumber = saveNumber(tag, text), smallNumber = saveNumber(item(numberKey(AUTOSAVE_KEY)), small);
+    if (small !== null && databaseNumber <= smallNumber && readAutosave(storage)?.ok) return { found: null };
+    const found = await loadFromTextAsync(text, yieldTask);
+    if (!found.ok) { idb.put(text, UNREADABLE_KEY).catch(() => {}); if (small !== null) return { found: null }; }
+    return { found };
+  }, () => (item(SMALL_ONLY_KEY) && item(AUTOSAVE_KEY) !== null ? { found: null } : { failed: true }));
 }
