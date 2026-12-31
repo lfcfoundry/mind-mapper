@@ -1018,7 +1018,7 @@ function holdSaving(why) {
   restoring = false; held = true; clearTimeout(saveTimer);
   $('save-note').textContent = 'Autosave is paused';
   diag.logError('autosave', 'The saved map could not be read from browser storage.', why);
-  if (restored?.ok) $('held-say').textContent = 'This browser did not open its storage. The map shown may not be your latest one. Nothing is being saved, so your saved map stays as it is. Starting a new map replaces it.';
+  if (restored?.ok) $('held-say').textContent = 'This browser did not open its storage. The map shown may not be your latest one. Nothing is being saved, so your saved map stays as it is. Keeping this map or starting a new one replaces your saved map.';
   $('held-keep').hidden = !restored?.ok;
   if (tab !== 'twin') $('held-dialog').showModal();
 }
