@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.37.7 (2026.12.31)
+- Fixed: on very big maps, an edit made just before you leave the page is kept.
+
 ## 0.37.6 (2026.12.31)
 - Fixed: if the browser cannot open its storage, Mind Mapper says so and leaves your saved map untouched.
 - Fixed: an edit marked autosaved is still there after the browser crashes.
