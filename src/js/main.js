@@ -79,7 +79,7 @@ $('speed-report').onclick = () => { download(`mind-mapper-speed-${stamp()}.txt`,
 $('error-log').onclick = () => { download(`mind-mapper-errors-${stamp()}.txt`, diag.errorLog(diagContext())); announce(`Error log downloaded (${diag.errorCount} errors).`); };
 // One tab at a time owns the saved copy. 'wait' until the browser says which; a second tab is 'twin': it shows a notice, takes no edits and saves nothing.
 let tab = 'wait';
-let unstored = 0; // the change whose database write has not finished, if any
+let unstored = -1; // the change whose database write has not finished, if any
 function flushAutosave(leaving) {
   // Leaving the page also counts while a write is still on its way: Firefox reports "hidden" (which starts it) before "leaving".
   if (saveTimer === null && !(leaving === true && unstored === documentRevision)) return;
@@ -90,7 +90,7 @@ function flushAutosave(leaving) {
   unstored = revisionNow; // from before the text is made: a browser may drop this work half way as the page is left
   const result = diag.time('autosave', () => persistAutosave(storage, bigStore, editor.model, leaving === true));
   const settle = (saved) => {
-    if (saved && unstored === revisionNow) unstored = 0; // a write cut short by leaving fails first, so it still counts
+    if (saved && unstored === revisionNow) unstored = -1; // a write cut short by leaving fails first, so it still counts
     if (documentRevision !== revisionNow) return; // a newer edit has its own autosave
     if (saved) $('save-note').textContent = dirty ? 'Unsaved file changes · autosaved in this browser' : 'Autosaved in this browser';
     else {
