@@ -312,10 +312,13 @@ aside summary { min-height: 34px; display: flex; align-items: center; }
 .line-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 #line-ok { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
 #line-ok:hover:enabled { background: var(--accent); }
-#twin-dialog { width: min(380px, calc(100vw - 24px)); }
-#twin-dialog button[hidden] { display: none; }
-#twin-use { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
-#twin-use:hover:enabled { background: var(--accent); }
+#twin-dialog, #held-dialog { width: min(380px, calc(100vw - 24px)); }
+#held-dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 18px 20px; }
+#held-dialog::backdrop { background: rgba(0, 0, 0, .35); }
+#held-dialog h2 { margin: 0 0 6px; font-size: 18px; }
+#twin-dialog button[hidden], #held-dialog button[hidden] { display: none; }
+#twin-use, #held-retry { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
+#twin-use:hover:enabled, #held-retry:hover:enabled { background: var(--accent); }
 #pick-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
 .pick-ring { position: absolute; border: 3px solid var(--accent); border-radius: 9px; }
 .pick-box { position: absolute; border: 2px dashed var(--accent); }
