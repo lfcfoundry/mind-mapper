@@ -1,4 +1,4 @@
-import { saveText, saveNumber, numberKey, SMALL_ONLY_KEY } from './big-store.js';
+import { saveText, saveNumber, numberKey, SMALL_ONLY_KEY, LOCAL_MAX_CHARS } from './big-store.js';
 import { parseAnyMap, parseAnyMapAsync, serializeAutosaveAsync, serializeV2 } from '../model/index.js';
 
 export const AUTOSAVE_KEY = 'mind-mapper:autosave:v2';
@@ -62,9 +62,9 @@ export function writeAutosave(storage, model) {
 }
 
 // Writes the automatic copy to the small box and the large database. See big-store.js.
-export function persistAutosave(storage, idb, model) {
+export function persistAutosave(storage, idb, model, leaving) {
   const out = toFileText(model, true); if (!out.ok) return { local: false, done: Promise.resolve(false) };
-  return saveText(storage, idb, AUTOSAVE_KEY, out.text);
+  return saveText(storage, idb, AUTOSAVE_KEY, out.text, leaving);
 }
 export function persistAutosaveAsync(storage, idb, model, yieldTask) {
   return (async () => {
@@ -83,7 +83,8 @@ export function checkAutosave(storage, idb, yieldTask) {
     if (text === small) { saveNumber(tag, text); return { found: null }; }
     // The higher number wins, and a numbered copy beats one without. With no number on either, the small copy wins, as before.
     const databaseNumber = saveNumber(tag, text), smallNumber = saveNumber(item(numberKey(AUTOSAVE_KEY)), small);
-    if (small !== null && databaseNumber <= smallNumber && readAutosave(storage)?.ok) return { found: null };
+    // A small copy too big to stay (written as the page was left) is saved again, which moves it to the database.
+    if (small !== null && databaseNumber <= smallNumber && readAutosave(storage)?.ok) return { found: null, move: small.length > LOCAL_MAX_CHARS };
     const found = await loadFromTextAsync(text, yieldTask);
     if (!found.ok) { idb.put(text, UNREADABLE_KEY).catch(() => {}); if (small !== null) return { found: null }; }
     return { found };

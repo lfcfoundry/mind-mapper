@@ -43,17 +43,20 @@ export function openBigStore(factory) {
 }
 
 // Writes text to both places. local: true when the small box took it now. done: resolves true when at least one place has it.
-export function saveText(storage, idb, localKey, text) {
+// leaving: the page is going away, when a large database write does not finish. The small box then takes the text
+// whatever its size (up to the browser's own limit); it is moved back out as soon as the database has it.
+export function saveText(storage, idb, localKey, text, leaving = false) {
   let local = false, older = null, olderTag = null;
   lastNumber = Math.max(Date.now(), lastNumber + 1);
   const tag = `${lastNumber}:${text.length}`;
   if (storage) {
-    try { if (text.length <= LOCAL_MAX_CHARS) { storage.setItem(localKey, text); local = true; storage.setItem(numberKey(localKey), tag); } } catch { /* without its number the copy still counts, as an older one */ }
+    try { if (leaving || text.length <= LOCAL_MAX_CHARS) { storage.setItem(localKey, text); local = true; storage.setItem(numberKey(localKey), tag); } } catch { /* without its number the copy still counts, as an older one */ }
     if (!local) { try { older = storage.getItem(localKey); olderTag = storage.getItem(numberKey(localKey)); storage.removeItem(localKey); } catch { /* nothing more to do */ } } // never leave an older small copy behind
   }
   const stored = idb ? idb.put(text, undefined, tag).then(() => true, () => false) : Promise.resolve(false);
   return { local, done: stored.then((ok) => {
     // Neither place took it: the older small copy goes back, unless a newer one is there by now. An older map beats no map.
+    if (ok && local && text.length > LOCAL_MAX_CHARS) { try { if (storage.getItem(numberKey(localKey)) === tag) storage.removeItem(localKey); } catch { /* the next save clears it */ } }
     try { if (ok) storage?.removeItem(SMALL_ONLY_KEY); else storage?.setItem(SMALL_ONLY_KEY, '1'); } catch { /* only a hint */ }
     if (!ok && !local && older !== null) { try { if (storage.getItem(localKey) === null) { storage.setItem(localKey, older); if (olderTag) storage.setItem(numberKey(localKey), olderTag); } } catch { /* nothing more to do */ } }
     return ok || local;

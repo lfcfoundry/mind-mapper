@@ -79,14 +79,18 @@ $('speed-report').onclick = () => { download(`mind-mapper-speed-${stamp()}.txt`,
 $('error-log').onclick = () => { download(`mind-mapper-errors-${stamp()}.txt`, diag.errorLog(diagContext())); announce(`Error log downloaded (${diag.errorCount} errors).`); };
 // One tab at a time owns the saved copy. 'wait' until the browser says which; a second tab is 'twin': it shows a notice, takes no edits and saves nothing.
 let tab = 'wait';
-function flushAutosave() {
-  if (saveTimer === null) return;
+let unstored = 0; // the change whose database write has not finished, if any
+function flushAutosave(leaving) {
+  // Leaving the page also counts while a write is still on its way: Firefox reports "hidden" (which starts it) before "leaving".
+  if (saveTimer === null && !(leaving === true && unstored === documentRevision)) return;
   if (tab === 'twin' || held) return;
   if (tab === 'wait' || restoring) { clearTimeout(saveTimer); saveTimer = setTimeout(flushAutosave, 150); return; }
   clearTimeout(saveTimer); saveTimer = null;
   const revisionNow = documentRevision;
-  const result = diag.time('autosave', () => persistAutosave(storage, bigStore, editor.model));
+  unstored = revisionNow; // from before the text is made: a browser may drop this work half way as the page is left
+  const result = diag.time('autosave', () => persistAutosave(storage, bigStore, editor.model, leaving === true));
   const settle = (saved) => {
+    if (saved && unstored === revisionNow) unstored = 0; // a write cut short by leaving fails first, so it still counts
     if (documentRevision !== revisionNow) return; // a newer edit has its own autosave
     if (saved) $('save-note').textContent = dirty ? 'Unsaved file changes · autosaved in this browser' : 'Autosaved in this browser';
     else {
@@ -131,7 +135,7 @@ function replaceMap(loaded, message, built) {
   update(); announce(message);
   if (big) setTimeout(saveNow);
 }
-window.addEventListener('pagehide', flushAutosave);
+window.addEventListener('pagehide', () => flushAutosave(true));
 window.addEventListener('beforeunload', (event) => { if (dirty && /fail|unavailable/.test($('save-note').textContent)) { event.preventDefault(); event.returnValue = ''; } }); // last safety net: closing the tab with changes that nothing has stored asks first
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAutosave(); });
 const unsavedOk = () => !dirty || window.confirm('Your latest changes are not saved to a file. Continue and replace them?');
@@ -1032,11 +1036,12 @@ $('held-dialog').addEventListener('close', () => { if (held && tab !== 'twin') $
 if (restoring) {
   // A database that never answers counts as one that could not be read.
   const slow = setTimeout(() => { if (restoring) holdSaving('no answer in 10 seconds'); }, 10000);
-  checkAutosave(storage, bigStore, nextTask).then(({ found, failed }) => {
+  checkAutosave(storage, bigStore, nextTask).then(({ found, failed, move }) => {
     clearTimeout(slow);
     if (!restoring) return; // New or a successful Open replaced the map meanwhile (a failed Open leaves this check running)
     if (failed) { holdSaving('the database did not open'); return; }
     restoring = false;
+    if (move && saveTimer === null) { saveTimer = setTimeout(flushAutosave, 0); }
     if (!found) return;
     if (!found.ok) { $('save-note').textContent = 'Browser autosave could not be read · open a saved file'; return; }
     if (editor.editing) cancelEdit();
