@@ -1026,10 +1026,10 @@ function holdSaving(why) {
   $('held-keep').hidden = !restored?.ok;
   if (tab !== 'twin') $('held-dialog').showModal();
 }
-function release() { held = false; $('held-dialog').close(); }
+function endHold() { held = false; $('held-dialog').close(); }
 $('held-retry').onclick = () => location.reload();
-$('held-new').onclick = () => { release(); openToken += 1; replaceMap(blank(), 'New map started.'); };
-$('held-keep').onclick = () => { release(); dirty = true; saveTimer = setTimeout(flushAutosave, 0); };
+$('held-new').onclick = () => { endHold(); openToken += 1; replaceMap(blank(), 'New map started.'); };
+$('held-keep').onclick = () => { endHold(); dirty = true; saveTimer = setTimeout(flushAutosave, 0); };
 $('held-dialog').addEventListener('cancel', (event) => event.preventDefault());
 $('held-dialog').addEventListener('close', () => { if (held && tab !== 'twin') $('held-dialog').showModal(); });
 // The large database is checked once the page is ready: it may hold a newer copy than the small box, or the only one.
