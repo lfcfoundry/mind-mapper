@@ -1,5 +1,5 @@
 import { DIRECTION, LIMITS } from "../model/schema.js";
-import { validateDocument } from "../model/validate.js";
+import { checkLabel, relationshipKey, validateDocument } from "../model/validate.js";
 
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const isRecord = (value) => value !== null
@@ -520,4 +520,192 @@ export function setTrustHistoryActions(value) { trustHistoryActions = value === 
 export function applyHistoryAction(document, action) {
   trust = trustHistoryActions && TRUSTED_TYPES.has(action?.type) ? { label: action.label, needsLabel: needsLabelCheck(action.type) } : null;
   try { return applyInternalAction(document, action, true); } finally { trust = null; }
+}
+
+// Many edits at once (moving or linking several topics). One copy of the map is changed step by step, then the whole map is checked once,
+// where the one-at-a-time way copies and checks the whole map for every step. Each step gives the same result, the same error and the same
+// Undo entry as executePublicCommand. Only the edit types below are handled; for anything else this returns null and the caller goes one at a time.
+const BATCH_TYPES = new Set(["node.addChild", "node.deleteSubtree", "node.reparent", "relationship.add", "relationship.remove", "internal.restoreRelationship"]);
+
+function batchContext(document) {
+  const byId = new Map(document.document.nodes.map((node) => [node.id, node]));
+  let kids = null, taken = null, links = null;
+  return {
+    document, byId,
+    kidsOf(parentId) { // children in order; kept up to date by the steps
+      if (!kids) {
+        kids = new Map();
+        for (const node of document.document.nodes) { const list = kids.get(node.parentId); if (list) list.push(node); else kids.set(node.parentId, [node]); }
+        for (const list of kids.values()) list.sort((left, right) => left.order - right.order);
+      }
+      let list = kids.get(parentId); if (!list) kids.set(parentId, list = []); return list;
+    },
+    dropKids(id) { kids?.delete(id); },
+    get taken() { // every ID in use
+      if (!taken) { taken = new Set(byId.keys()); taken.add(document.document.id); for (const r of document.document.relationships) taken.add(r.id); }
+      return taken;
+    },
+    get links() { // every link, by what makes two links the same
+      if (!links) links = new Set(document.document.relationships.map((r) => relationshipKey(r)));
+      return links;
+    },
+  };
+}
+const renumber = (list) => { for (let i = 0; i < list.length; i += 1) list[i].order = i; };
+
+function batchStep(ctx, command, options) {
+  const body = ctx.document.document;
+  if (command.type === "internal.restoreRelationship") {
+    if (ctx.taken.has(command.record.id) || !checkIndex(command.index, body.relationships.length, true)) {
+      return failure("HISTORY_CONFLICT", "Cannot restore this relationship.", { relationshipId: command.record.id });
+    }
+    const record = { ...command.record };
+    body.relationships.splice(command.index, 0, record); ctx.taken.add(record.id); ctx.links.add(relationshipKey(record));
+    return { ok: true, changed: true };
+  }
+  const commandFailure = validateCommand(command);
+  if (commandFailure) return commandFailure;
+  switch (command.type) {
+    case "node.addChild": {
+      const parentFailure = checkId(command.parentId, "parentId", "node");
+      if (parentFailure) return parentFailure;
+      if (!ctx.byId.has(command.parentId)) return failure("PARENT_NOT_FOUND", "Parent node does not exist.", { nodeId: command.parentId });
+      const list = ctx.kidsOf(command.parentId), index = command.index === undefined ? list.length : command.index;
+      if (!checkIndex(index, list.length, true)) {
+        return failure("INVALID_SIBLING_INDEX", "Child insertion index must be between zero and the sibling count.", { parentId: command.parentId, index });
+      }
+      const idResult = chooseBatchId(ctx, command, "node", options);
+      if (idResult.error) return idResult.error;
+      const node = { id: idResult.id, parentId: command.parentId, order: index, label: command.label };
+      body.nodes.push(node); ctx.byId.set(node.id, node); ctx.taken.add(node.id); list.splice(index, 0, node); renumber(list);
+      return {
+        ok: true, changed: true, id: node.id,
+        undoAction: { type: "node.deleteSubtree", nodeId: node.id },
+        redoAction: { type: "node.addChild", id: node.id, parentId: command.parentId, index, label: command.label },
+      };
+    }
+    case "node.deleteSubtree": {
+      const idFailure = checkId(command.nodeId, "nodeId", "node");
+      if (idFailure) return idFailure;
+      const root = ctx.byId.get(command.nodeId);
+      if (!root) return failure("NODE_NOT_FOUND", "Node does not exist.", { nodeId: command.nodeId });
+      if (root.id === body.rootId) return failure("ROOT_DELETE_DISALLOWED", "The document root cannot be deleted.", { nodeId: root.id });
+      const gone = new Set([root.id]);
+      for (const id of gone) for (const child of ctx.kidsOf(id)) gone.add(child.id); // a Set also visits what is added on the way
+      const list = ctx.kidsOf(root.parentId); list.splice(list.indexOf(root), 1);
+      const siblingOrders = list.map((node) => ({ id: node.id, order: node.order })), nodes = [], relationships = [];
+      if (gone.size === 1) { // one topic, most often among the newest
+        let index = body.nodes.length - 1; while (body.nodes[index] !== root) index -= 1;
+        nodes.push({ index, record: root }); body.nodes.splice(index, 1);
+      } else {
+        body.nodes.forEach((node, index) => { if (gone.has(node.id)) nodes.push({ index, record: node }); });
+        body.nodes = body.nodes.filter((node) => !gone.has(node.id));
+      }
+      body.relationships.forEach((r, index) => { if (gone.has(r.sourceId) || gone.has(r.targetId)) relationships.push({ index, record: r }); });
+      if (relationships.length) body.relationships = body.relationships.filter((r) => !gone.has(r.sourceId) && !gone.has(r.targetId));
+      for (const { record } of relationships) { ctx.taken.delete(record.id); ctx.links.delete(relationshipKey(record)); }
+      for (const id of gone) { ctx.byId.delete(id); ctx.taken.delete(id); ctx.dropKids(id); }
+      renumber(list);
+      return {
+        ok: true, changed: true,
+        undoAction: { type: "internal.restoreSubtree", nodes, relationships, siblingOrders },
+        redoAction: { type: "node.deleteSubtree", nodeId: root.id },
+      };
+    }
+    case "node.reparent": {
+      const nodeFailure = checkId(command.nodeId, "nodeId", "node");
+      if (nodeFailure) return nodeFailure;
+      const parentFailure = checkId(command.parentId, "parentId", "node");
+      if (parentFailure) return parentFailure;
+      const node = ctx.byId.get(command.nodeId);
+      if (!node) return failure("NODE_NOT_FOUND", "Node does not exist.", { nodeId: command.nodeId });
+      if (node.id === body.rootId) return failure("ROOT_REPARENT_DISALLOWED", "The document root cannot be reparented.", { nodeId: node.id });
+      if (!ctx.byId.has(command.parentId)) return failure("PARENT_NOT_FOUND", "Parent node does not exist.", { nodeId: command.parentId });
+      for (let at = command.parentId; at !== null && at !== undefined; at = ctx.byId.get(at)?.parentId) {
+        if (at === node.id) return failure("CYCLE_DETECTED", "A node cannot be moved under itself or one of its descendants.", { nodeId: node.id, parentId: command.parentId });
+      }
+      const oldParentId = node.parentId, oldIndex = node.order, from = ctx.kidsOf(oldParentId), to = ctx.kidsOf(command.parentId);
+      const room = from === to ? to.length - 1 : to.length, index = command.index === undefined ? room : command.index;
+      if (!checkIndex(index, room, true)) {
+        return failure("INVALID_SIBLING_INDEX", "Move index must be between zero and the destination sibling count.", { parentId: command.parentId, index });
+      }
+      if (from === to && index === oldIndex) return { ok: true, changed: false };
+      from.splice(from.indexOf(node), 1); to.splice(index, 0, node); node.parentId = command.parentId; renumber(to); if (from !== to) renumber(from);
+      return {
+        ok: true, changed: true,
+        undoAction: { type: "node.reparent", nodeId: node.id, parentId: oldParentId, index: oldIndex },
+        redoAction: { type: "node.reparent", nodeId: node.id, parentId: command.parentId, index },
+      };
+    }
+    case "relationship.add": {
+      for (const field of ["sourceId", "targetId"]) {
+        const endpointFailure = checkId(command[field], field, "node");
+        if (endpointFailure) return endpointFailure;
+        if (!ctx.byId.has(command[field])) {
+          return failure(field === "sourceId" ? "SOURCE_NODE_NOT_FOUND" : "TARGET_NODE_NOT_FOUND",
+            field === "sourceId" ? "Source node does not exist." : "Target node does not exist.", { nodeId: command[field] });
+        }
+      }
+      if (command.sourceId === command.targetId) return failure("SELF_LINK_DISALLOWED", "Self-links are not allowed in schema version 1.", { nodeId: command.sourceId });
+      if (command.direction !== DIRECTION.DIRECTED && command.direction !== DIRECTION.UNDIRECTED) return failure("RELATIONSHIP_DIRECTION_INVALID", "Direction must be directed or undirected.");
+      const idResult = chooseBatchId(ctx, command, "relationship", options);
+      if (idResult.error) return idResult.error;
+      const record = { id: idResult.id, sourceId: command.sourceId, targetId: command.targetId, direction: command.direction, label: command.label };
+      const faults = []; checkLabel(record.label, LIMITS.relationshipLabelCodePoints, "$.label", "RELATIONSHIP_LABEL", record.id, faults);
+      if (faults.length) return failure(faults[0].code, faults[0].message, { entityId: record.id });
+      const key = relationshipKey(record);
+      if (ctx.links.has(key)) return failure("DUPLICATE_RELATIONSHIP", "Those two topics already have this link.", { entityId: record.id });
+      ctx.links.add(key);
+      body.relationships.push(record); ctx.taken.add(record.id);
+      return {
+        ok: true, changed: true, id: record.id,
+        undoAction: { type: "relationship.remove", relationshipId: record.id },
+        redoAction: { type: "relationship.add", ...record },
+      };
+    }
+    default: { // relationship.remove
+      const idFailure = checkId(command.relationshipId, "relationshipId", "relationship");
+      if (idFailure) return idFailure;
+      const list = body.relationships; let index = list.length - 1;
+      while (index >= 0 && list[index].id !== command.relationshipId) index -= 1;
+      if (index < 0) return failure("RELATIONSHIP_NOT_FOUND", "Relationship does not exist.", { relationshipId: command.relationshipId });
+      const [removed] = list.splice(index, 1); ctx.taken.delete(removed.id); ctx.links.delete(relationshipKey(removed));
+      return {
+        ok: true, changed: true,
+        undoAction: { type: "internal.restoreRelationship", index, record: removed },
+        redoAction: { type: "relationship.remove", relationshipId: removed.id },
+      };
+    }
+  }
+}
+function chooseBatchId(ctx, command, kind, options) {
+  let id = command.id;
+  if (id === undefined) {
+    if (typeof options.idFactory !== "function") return { error: failure("ID_GENERATOR_REQUIRED", "Supply an ID or an explicit idFactory.", { entityType: kind }) };
+    id = options.idFactory(kind);
+  }
+  const invalid = checkId(id, "id", kind);
+  if (invalid) return { error: invalid };
+  if (ctx.taken.has(id)) return { error: failure("DUPLICATE_ID", "ID is already used by this document.", { entityId: id, entityType: kind }) };
+  return { id };
+}
+
+/**
+ * Runs the commands in order on one copy of the map. Returns null when a command type is not handled here, a failure when a step fails
+ * (or, with skipFailures, leaves that step out and goes on), or the new map with one { undoAction, redoAction } for each step that changed it.
+ * The given document is never changed.
+ */
+export function executeBatchForHistory(document, commands, options = {}) {
+  if (!commands.every((command) => BATCH_TYPES.has(command?.type))) return null;
+  const candidate = cloneDocument(document), ctx = batchContext(candidate), entries = [], results = [];
+  for (const command of commands) {
+    const step = batchStep(ctx, command, options);
+    if (!step.ok && options.skipFailures !== true) return step;
+    results.push(step.ok ? { ok: true, changed: step.changed, ...(step.id === undefined ? {} : { id: step.id }) } : step);
+    if (step.ok && step.changed) entries.push({ undoAction: step.undoAction, redoAction: step.redoAction });
+  }
+  if (!entries.length) return { ok: true, document, changed: false, entries, results };
+  // New topics alone cannot break the map except through their words (the same rule as TRUSTED_TYPES), so pasting a few lines stays quick on a big map.
+  const trusted = options.trustCandidate === true && commands.every((c) => c.type === "node.addChild" && labelLooksValid({ label: c.label, needsLabel: true }));
+  return (trusted ? null : firstValidationFailure(candidate)) ?? { ok: true, document: candidate, changed: true, entries, results };
 }

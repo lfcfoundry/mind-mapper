@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.8 (2026.12.31)
+- Fixed: clicking or tapping a topic works again. Since 0.37.6 a click did not finish, so the next mouse movement could drag a topic by itself.
+- Faster: on a big map, moving many topics at once, turning that move into dotted lines, or pasting a long list no longer freezes the page. Moving 100 of 10,000 topics takes under 0.1 seconds instead of almost 2.
+
 ## 0.37.7 (2026.12.31)
 - Fixed: on very big maps, an edit made just before you leave the page is kept.
 

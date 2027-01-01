@@ -52,7 +52,7 @@ function validId(value) {
     && !isControlCharacter(value);
 }
 
-function checkLabel(value, maximum, path, codePrefix, entityId, errors) {
+export function checkLabel(value, maximum, path, codePrefix, entityId, errors) {
   if (typeof value !== "string") {
     addError(errors, codePrefix + "_INVALID", path, "Label must be a string.", entityId);
     return null;
@@ -315,6 +315,13 @@ function detectUnreachable(byId, children, indexById, rootId, errors) {
   }
 }
 
+/** Two links with the same key are the same link: same ends (either way round when undirected) and same words. */
+export function relationshipKey(relationship, normalizedLabel = relationship.label.normalize("NFC").trim()) {
+  let { sourceId, targetId } = relationship;
+  if (relationship.direction === DIRECTION.UNDIRECTED && targetId < sourceId) [sourceId, targetId] = [targetId, sourceId];
+  return JSON.stringify([relationship.direction, sourceId, targetId, normalizedLabel]);
+}
+
 function* validateRelationshipsSteps(relationships, nodes, documentId, errors, due) {
   const relationshipIds = new Set();
   const entities = new Map();
@@ -427,17 +434,7 @@ function* validateRelationshipsSteps(relationships, nodes, documentId, errors, d
       continue;
     }
 
-    let sourceId = relationship.sourceId;
-    let targetId = relationship.targetId;
-    if (relationship.direction === DIRECTION.UNDIRECTED && targetId < sourceId) {
-      [sourceId, targetId] = [targetId, sourceId];
-    }
-    const duplicateKey = JSON.stringify([
-      relationship.direction,
-      sourceId,
-      targetId,
-      normalizedLabel,
-    ]);
+    const duplicateKey = relationshipKey(relationship, normalizedLabel);
     if (duplicateKeys.has(duplicateKey)) {
       addError(
         errors,
